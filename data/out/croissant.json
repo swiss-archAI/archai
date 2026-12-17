@@ -51,7 +51,7 @@
  "name": "archai-swiss-archives",
  "description": "Stapfer-Enquête 1799 (2,250 handwritten school-survey sheets, transcribed) and the Federal Consultations 1960–1991 (569), cleaned, linked to the Swiss Federal Archives' archive database and enriched with Apertus; every record keeps its archive signature and a link to the original.",
  "license": "https://opendata.swiss/de/dataset/stapfer-enquete-schule-in-der-schweiz-1799",
- "url": "https://github.com/kirtanp/hackpertus-archives",
+ "url": "https://github.com/swiss-archAI/archai",
  "version": "1.1.0",
  "datePublished": "2026-10-18",
  "inLanguage": [
