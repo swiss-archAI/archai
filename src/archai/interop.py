@@ -9,7 +9,7 @@ import hashlib, json
 from pathlib import Path
 
 OUT = Path("data/out")
-REPO = "https://github.com/kirtanp/hackpertus-archives"
+REPO = "https://github.com/swiss-archAI/archai"
 
 CROISSANT_CONTEXT = {
     "@language": "en", "@vocab": "https://schema.org/", "citeAs": "cr:citeAs", "column": "cr:column", "conformsTo": "dct:conformsTo",

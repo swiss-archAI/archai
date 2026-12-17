@@ -27,8 +27,8 @@ Then open a **new** terminal so the `uv` command is found.
 
 **2. Download and start ArchAI:**
 ```bash
-git clone https://github.com/kirtanp/hackpertus-archives.git
-cd hackpertus-archives
+git clone https://github.com/swiss-archAI/archai.git
+cd archai
 uv run app.py
 ```
 **3. Open http://127.0.0.1:8791** in your browser.
@@ -40,8 +40,8 @@ start it again with `uv run app.py`.
 ### Option B: Docker
 Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it, then:
 ```bash
-git clone https://github.com/kirtanp/hackpertus-archives.git
-cd hackpertus-archives
+git clone https://github.com/swiss-archAI/archai.git
+cd archai
 docker compose up --build
 ```
 Open **http://localhost:8791**. Stop with **Ctrl+C**.

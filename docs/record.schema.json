@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/kirtanp/hackpertus-archives/docs/record.schema.json",
+  "$id": "https://github.com/swiss-archAI/archai/docs/record.schema.json",
   "title": "ArchAI unified archival record",
   "description": "One line of data/out/records.jsonl (schema_version 1.1). Stapfer-Enquête 1799 sheets and Federal Consultations 1960-1991 share this schema; see docs/SCHEMA.md.",
   "type": "object",
