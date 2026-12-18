@@ -8,8 +8,8 @@ import remarkMath from 'remark-math'
 // personal GitHub account, so CI uploads `docs/dist` as a workflow artifact instead of deploying.
 //
 // The site is self-contained under `docs/` with its own bun toolchain, isolated from the
-// Python/uv toolchain at the repository root. Images and Mermaid sources live in `docs/public/`
-// and are referenced by absolute path, so the `.mmd` sources stay downloadable beside their PNGs.
+// Python/uv toolchain at the repository root. Images and Excalidraw sources live in `docs/public/`
+// and are referenced by absolute path, so the `.excalidraw` sources stay downloadable beside their PNGs.
 //
 // https://astro.build/config
 export default defineConfig({
