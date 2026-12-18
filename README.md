@@ -109,7 +109,7 @@ The two rendered diagrams - one engineering map for engineers, one plain-languag
 Mermaid sources move with them: [`docs/public/architecture/architecture-technical.mmd`](docs/public/architecture/architecture-technical.mmd) and [`docs/public/architecture/architecture-overview.mmd`](docs/public/architecture/architecture-overview.mmd), re-rendered with `mmdr -i docs/public/architecture/architecture-technical.mmd -o docs/public/architecture/architecture-technical.png -e png`.
 
 ## Documentation
-The deep reference now lives in an [Astro Starlight](https://starlight.astro.build/) site under `docs/`. `just docs` builds it, serves it at <http://127.0.0.1:4400/> and opens that address in Zen - the address the demo's Architecture buttons already link to; it needs [bun](https://bun.sh/) and Zen on macOS. CI builds the site with `cd docs && bun install --frozen-lockfile && bun run build` and uploads the result as a workflow artifact.
+The deep reference now lives in an [Astro Starlight](https://starlight.astro.build/) site under `docs/`. `just docs` builds it, serves it at <http://127.0.0.1:4400/> and opens that address in Zen - the address the demo's Architecture buttons already link to; it needs [bun](https://bun.sh/), and Zen on macOS for the window. CI builds the site with `cd docs && bun install --frozen-lockfile && bun run build` and uploads the result as a workflow artifact.
 This README keeps the orientation, and each section below is a page in the site:
 - [Rebuild from the raw data](docs/src/content/docs/reference/rebuild.mdx)
 - [Outputs (data/out/)](docs/src/content/docs/reference/outputs.mdx)

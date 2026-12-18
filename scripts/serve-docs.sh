@@ -21,7 +21,8 @@ cd "$(dirname "$0")/../docs"
 # the port: open the running one instead of rebuilding or failing on the address.
 if curl -fsS -o /dev/null --max-time 1 "$url"; then
   echo "ArchAI docs are already served at $url; opening them in Zen."
-  exec open -a Zen "$url"
+  open -a Zen "$url" || echo "Zen could not be opened; the docs are at $url."
+  exit 0
 fi
 
 # docs/node_modules is gitignored, so a fresh clone installs the locked toolchain first.
