@@ -106,7 +106,7 @@ circuit breaker → deterministic-only output if Apertus is unreachable, schema-
 
 ### Diagrams
 The two rendered diagrams - one engineering map for engineers, one plain-language overview - now live in the documentation site: [Technical architecture](docs/src/content/docs/diagrams/technical.mdx) and [Overview](docs/src/content/docs/diagrams/overview.mdx).
-Excalidraw sources move with them: [`docs/public/architecture/architecture-technical.excalidraw`](docs/public/architecture/architecture-technical.excalidraw) and [`docs/public/architecture/architecture-overview.excalidraw`](docs/public/architecture/architecture-overview.excalidraw); open them in Excalidraw to edit, and export the PNGs beside them.
+Excalidraw sources move with them: [`docs/public/architecture/architecture-technical.excalidraw`](docs/public/architecture/architecture-technical.excalidraw) and [`docs/public/architecture/architecture-overview.excalidraw`](docs/public/architecture/architecture-overview.excalidraw); open them in Excalidraw to edit, and export the PNGs beside them at 2x scale.
 
 ## Documentation
 The deep reference now lives in an [Astro Starlight](https://starlight.astro.build/) site under `docs/`; build it with `cd docs && bun install && bun run build` (CI builds it and uploads the result as a workflow artifact).

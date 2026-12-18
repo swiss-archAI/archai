@@ -58,20 +58,38 @@ def _decode_png(path):
     stride = width * bpp
     raw = np.frombuffer(zlib.decompress(bytes(idat)), dtype=np.uint8).reshape(height, stride + 1)
     filters, rows = raw[:, 0], raw[:, 1:]
-    assert set(filters.tolist()) <= {0, 1, 2}, "expected unfiltered, Sub or Up scanlines"
+    assert set(filters.tolist()) <= {0, 1, 2, 3, 4}, "PNG scanline filter must be 0 to 4"
     pixels = np.zeros((height, width, bpp), dtype=np.uint8)
-    prev = np.zeros((width, bpp), dtype=np.uint16)
     for y in range(height):
-        line = rows[y].astype(np.uint16)
-        f = int(filters[y])
-        if f == 1:  # Sub: cumulative sum per channel
-            line = np.cumsum(line.reshape(width, bpp), axis=0) & 0xFF
+        row, f = rows[y], int(filters[y])
+        if f == 0:
+            line = row.reshape(width, bpp)
+        elif f == 1:  # Sub: cumulative sum per channel
+            line = (np.cumsum(row.reshape(width, bpp), axis=0, dtype=np.uint64) & 0xFF).astype(np.uint8)
         elif f == 2:  # Up
-            line = (line.reshape(width, bpp) + prev) & 0xFF
+            line = ((row.reshape(width, bpp).astype(np.uint16) + pixels[y - 1]) & 0xFF).astype(np.uint8) if y else row.reshape(width, bpp)
         else:
-            line = line.reshape(width, bpp)
-        pixels[y] = line.astype(np.uint8)
-        prev = line
+            # Average and Paeth predict from already reconstructed left and upper pixels.
+            above = pixels[y - 1].reshape(-1).tobytes() if y else bytes(stride)
+            src = row.tobytes()
+            out = bytearray(stride)
+            for i in range(bpp):
+                left = 0
+                if f == 3:
+                    out[i] = (src[i] + ((left + above[i]) >> 1)) & 0xFF
+                else:
+                    out[i] = (src[i] + above[i]) & 0xFF
+            for i in range(bpp, stride):
+                a, b, c = out[i - bpp], above[i], above[i - bpp]
+                if f == 3:
+                    pred = (a + b) >> 1
+                else:
+                    p = a + b - c
+                    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                    pred = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                out[i] = (src[i] + pred) & 0xFF
+            line = np.frombuffer(out, dtype=np.uint8).reshape(width, bpp)
+        pixels[y] = line
     return width, height, pixels
 
 
@@ -127,12 +145,56 @@ def _test_rendered_png(name):
     bg = boxes["background"]
     scale = width / (bg["width"] + 20)
     assert abs(height - (bg["height"] + 20) * scale) <= 1, "PNG does not match its Excalidraw canvas"
-    assert width >= 1600 and height >= 1000, "the page needs a crisp export"
+    assert width >= 1600 and height >= 1000, "the page needs a crisp 2x export"
     nonwhite = int((pixels[:, :, :3].sum(axis=2) < 745).sum())
     assert nonwhite > 10_000, "rendered diagram looks blank"
     for b in boxes.values():
         if b["id"] != "background":
             assert _box_put(pixels, scale, b) > 50, f"no rendered label inside {b['id']}"
+
+
+def _png_chunk(kind, payload):
+    return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
+
+
+def test_png_decoder_handles_all_five_scanline_filters(tmp_path):
+    width, height, bpp = 9, 10, 4
+    pixels = ((np.arange(height * width * bpp).reshape(height, width, bpp) * 37 + 11) % 256).astype(np.uint8)
+    rows = pixels.reshape(height, width * bpp)
+    encoded = bytearray()
+    prev = np.zeros(width * bpp, dtype=np.uint8)
+    for y, row in enumerate(rows):
+        f = y % 5
+        filtered = bytearray()
+        for i, value in enumerate(row.tolist()):
+            a = int(row[i - bpp]) if i >= bpp else 0
+            b = int(prev[i])
+            c = int(prev[i - bpp]) if i >= bpp else 0
+            if f == 0:
+                pred = 0
+            elif f == 1:
+                pred = a
+            elif f == 2:
+                pred = b
+            elif f == 3:
+                pred = (a + b) >> 1
+            else:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pred = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+            filtered.append((value - pred) & 0xFF)
+        encoded.append(f)
+        encoded.extend(filtered)
+        prev = row
+    png = (b"\x89PNG\r\n\x1a\n"
+           + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+           + _png_chunk(b"IDAT", zlib.compress(bytes(encoded)))
+           + _png_chunk(b"IEND", b""))
+    path = tmp_path / "filters.png"
+    path.write_bytes(png)
+    got_w, got_h, decoded = _decode_png(path)
+    assert (got_w, got_h) == (width, height)
+    np.testing.assert_array_equal(decoded, pixels)
 
 
 def test_excalidraw_sources_are_handdrawn_and_editable():
@@ -153,7 +215,7 @@ def test_overview_is_plainer_and_simpler():
         assert fact in content, fact
     assert not re.search(r"archai\.|/api/|\.py\b|\.parquet|\.jsonl|\.duckdb|\.csv\b|https?://", content)
     real = [b for b in boxes.values() if b["id"] != "background"]
-    assert len(real) <= 8 and len(_words(texts)) <= 70  # was 11 boxes / ~128 words in Mermaid
+    assert len(real) <= 8 and len(_words(texts)) <= 70  # was 10 boxes / 118 words in Mermaid
 
 
 def test_technical_map_keeps_the_engineering_facts_and_is_simpler():
@@ -166,7 +228,7 @@ def test_technical_map_keeps_the_engineering_facts_and_is_simpler():
                  "archai.stats", "stapfer_stats.duckdb", "Apache Superset 6.1"):
         assert fact in content, fact
     real = [b for b in boxes.values() if b["id"] != "background"]
-    assert len(real) <= 12 and len(_words(texts)) <= 110  # was 17 boxes / ~228 words in Mermaid
+    assert len(real) <= 12 and len(_words(texts)) <= 110  # was 17 boxes / 177 words in Mermaid
 
 
 def test_docs_pages_link_the_excalidraw_sources_and_existing_images():
