@@ -81,6 +81,7 @@ bun run build
 # The browser opens only once the preview answers, so the page never lands on a refused connection.
 # The waiter is this shell's child and is stopped when the preview ends, so a preview that fails to
 # start leaves no loop behind to open a tab later, and the wait is a real thirty seconds.
+echo "ArchAI docs served at $url; press Ctrl+C to stop the server."
 bun run preview --host "$host" --port "$port" &
 preview=$!
 (
