@@ -4,8 +4,9 @@
 # `docs/` is its own bun toolchain, like `presentation/`, and the two 08 Architecture buttons of
 # the web demo already link to http://127.0.0.1:4400/ through window.ARCH_DOCS_BASE in
 # static/site/index.html, so the local preview has to answer on exactly that host and port.
-# Astro's preview server runs in the foreground on purpose: the pages stay served for as long as
-# the terminal is left open, and Ctrl+C stops them.
+# Astro's preview server keeps the pages served for as long as the terminal is left open, and Ctrl+C
+# stops them. It runs in the background of this script only so the waiter for the browser can be
+# stopped with it.
 #
 # The address opens in the browser the system is configured with: `open` on macOS, `$BROWSER` and
 # then `xdg-open` elsewhere. `ARCH_DOCS_BROWSER=Zen just docs` names a browser instead - an
