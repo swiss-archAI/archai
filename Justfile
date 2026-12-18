@@ -30,7 +30,7 @@ setup:
 run:
     uv run --all-groups uvicorn app:app --host 127.0.0.1 --port {{port}}
 
-# Documentation site built and opened in Zen at http://127.0.0.1:4400 (macOS; needs bun, see scripts/serve-docs.sh).
+# Documentation site built and opened in the default browser at http://127.0.0.1:4400 (needs bun; see scripts/serve-docs.sh).
 docs:
     scripts/serve-docs.sh
 
