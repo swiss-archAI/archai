@@ -22,16 +22,24 @@ os=$(uname -s)
 # names. Nothing else in this script depends on the opener: the pages stay served when none works,
 # and the address is then printed instead.
 open_docs() {
-  if [ -n "${ARCH_DOCS_BROWSER:-}" ] && [ "$os" = Darwin ]; then
-    open -a "$ARCH_DOCS_BROWSER" "$url" && return 0
-  elif [ -n "${ARCH_DOCS_BROWSER:-}" ]; then
-    "$ARCH_DOCS_BROWSER" "$url" && return 0
+  if [ -n "${ARCH_DOCS_BROWSER:-}" ]; then
+    if [ "$os" = Darwin ]; then
+      open -a "$ARCH_DOCS_BROWSER" "$url" && return 0
+    else
+      "$ARCH_DOCS_BROWSER" "$url" && return 0
+    fi
   elif [ "$os" = Darwin ]; then
     open "$url" && return 0
-  elif [ -n "${BROWSER:-}" ]; then
-    "$BROWSER" "$url" && return 0
-  elif command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "$url" && return 0
+  else
+    if [ -n "${BROWSER:-}" ]; then
+      # BROWSER may carry its own arguments ("firefox --new-window"), so it is split on whitespace
+      # into an array and run directly: never through a shell, and xdg-open still gets its turn.
+      read -r -a browser <<< "${BROWSER}"
+      "${browser[@]}" "$url" && return 0
+    fi
+    if command -v xdg-open >/dev/null 2>&1; then
+      xdg-open "$url" && return 0
+    fi
   fi
   echo "No browser could be opened; the docs are at $url."
 }
