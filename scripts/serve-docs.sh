@@ -38,13 +38,28 @@ open_docs() {
 
 cd "$(dirname "$0")/../docs"
 
-# A preview that still runs is the site already on that address, and a second server cannot bind
-# the port: open the running one instead of rebuilding or failing on the address. The probe is
-# silent: a refused connection here is the normal answer until the preview starts.
+# The built site names itself in every page, so an answer that does not carry the name belongs to
+# another program on the port: reusing that would open the wrong page and call it the docs.
+docs_served() {
+  local body
+  body=$(curl -fs --max-time 1 "$url" 2>/dev/null) || return 1
+  case $body in
+    *ArchAI*) return 0 ;;
+  esac
+  return 1
+}
+
+# A preview that still runs is this site already on that address, and a second server cannot bind
+# the port: open the running one instead of rebuilding. The probes are silent: a refused
+# connection is the normal answer until the preview starts.
 if curl -fs -o /dev/null --max-time 1 "$url"; then
-  echo "ArchAI docs are already served at $url; opening them in a browser."
-  open_docs
-  exit 0
+  if docs_served; then
+    echo "ArchAI docs are already served at $url; opening them in a browser."
+    open_docs
+    exit 0
+  fi
+  echo "Port $port answers, but it does not serve the ArchAI docs; stop that program or free the port." >&2
+  exit 1
 fi
 
 # docs/node_modules is gitignored, so a fresh clone installs the locked toolchain first.
@@ -55,10 +70,14 @@ fi
 bun run build
 
 # The browser opens only once the preview answers, so the page never lands on a refused connection.
-# The wait is bounded: a preview that dies must not leave this loop behind.
+# The waiter is this shell's child and is stopped when the preview ends, so a preview that fails to
+# start leaves no loop behind to open a tab later, and the wait is a real thirty seconds.
+bun run preview --host "$host" --port "$port" &
+preview=$!
 (
-  for _ in $(seq 1 150); do
-    if curl -fs -o /dev/null --max-time 1 "$url"; then
+  deadline=$((SECONDS + 30))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    if docs_served; then
       open_docs
       exit 0
     fi
@@ -66,6 +85,12 @@ bun run build
   done
   echo "The docs preview did not answer at $url within 30 seconds." >&2
 ) &
+waiter=$!
 
-echo "ArchAI docs served at $url; press Ctrl+C to stop the server."
-exec bun run preview --host "$host" --port "$port"
+# Ctrl+C reaches the preview through this trap, and the waiter goes with it.
+trap 'kill "$preview" 2>/dev/null || true' INT TERM
+status=0
+wait "$preview" || status=$?
+kill "$waiter" 2>/dev/null || true
+wait "$waiter" 2>/dev/null || true
+exit "$status"
