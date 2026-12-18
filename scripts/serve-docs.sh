@@ -18,8 +18,9 @@ url="http://$host:$port/"
 cd "$(dirname "$0")/../docs"
 
 # A preview that still runs is the site already on that address, and a second server cannot bind
-# the port: open the running one instead of rebuilding or failing on the address.
-if curl -fsS -o /dev/null --max-time 1 "$url"; then
+# the port: open the running one instead of rebuilding or failing on the address. The probe is
+# silent: a refused connection here is the normal answer until the preview starts.
+if curl -fs -o /dev/null --max-time 1 "$url"; then
   echo "ArchAI docs are already served at $url; opening them in Zen."
   open -a Zen "$url" || echo "Zen could not be opened; the docs are at $url."
   exit 0
@@ -36,7 +37,7 @@ bun run build
 # wait is bounded: a preview that dies must not leave this loop behind.
 (
   for _ in $(seq 1 150); do
-    if curl -fsS -o /dev/null --max-time 1 "$url"; then
+    if curl -fs -o /dev/null --max-time 1 "$url"; then
       open -a Zen "$url" || echo "Zen could not be opened; the docs are at $url."
       exit 0
     fi
