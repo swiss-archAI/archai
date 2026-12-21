@@ -6,13 +6,15 @@ description: "How the demo is served and deployed: HTTP API, startup index, loca
 - API: [Web API](/reference/api/) (also interactive at `/docs`).
 - Endpoints: `/api/ask`, `/api/record/{id}`, `/api/metrics`, `/api/places`, `/api/game/round`, `/api/health`.
 - The search index is built once at startup in a background thread (10–25 s, ~1.5 GB RAM).
-- Pages: `/site` (the presentation site; its examples come from `/api/site`; `/` redirects there), `/docs` (OpenAPI).
+- Pages: `/site` (presentation site; examples come from `/api/site`; `/` redirects there), `/docs` (OpenAPI).
 - Facsimiles are linked on stapferenquete.ch, never copied.
 
 ## Deploy
 The image is built with uv from the lock (`Dockerfile`: `python:3.12.16-slim`, `uv sync --locked --no-dev`, port 7860 inside the container).
-There is no `requirements.txt`: `pyproject.toml` + `uv.lock` are the dependencies.
-The Apertus key is never baked into the image; the container reads it from an env file at run time, and without one the app still answers, extractively and cited.
+There is no `requirements.txt`: `pyproject.toml` + `uv.lock` hold the dependencies.
+The Apertus key is never baked into the image.
+The container reads it from an env file at run time.
+Without one, the app still answers, extractively and cited.
 
 **1. Locally with Docker**
 ```bash
@@ -29,9 +31,11 @@ ssh HOST 'mkdir -p ~/.config/archai && umask 077 && printf "APERTUS_API_KEY=...\
 just deploy HOST              # or deploy/server.sh HOST
 just deploy HOST 100.x.y.z    # also listen on a second address, e.g. the server's Tailscale IP
 ```
-`deploy/server.sh` syncs the tree to `~/archai-demo` on the host (no `.git`, `.venv` or `.env`), builds the image, replaces the `archai-demo` container (`--restart unless-stopped`, 2.5 GB memory, port 8791 on `127.0.0.1` plus the optional second address), waits until `/api/health` reports ready, then checks that the served `static/` pages and `app.py` are byte-identical to your checkout.
+`deploy/server.sh` syncs the tree to `~/archai-demo` on the host (no `.git`, `.venv` or `.env`).
+It builds the image and replaces the `archai-demo` container (`--restart unless-stopped`, 2.5 GB memory, port 8791 on `127.0.0.1` plus the optional second address).
+It waits until `/api/health` reports ready, then checks that served `static/` pages and `app.py` are byte-identical to your checkout.
 Overrides: `DEPLOY_DIR`, `DEPLOY_PORT`, `DEPLOY_NAME`, `DEPLOY_ENV_FILE`.
-Deploy from an up-to-date `main` (`git pull`) so the server runs what GitHub has.
+Deploy from up-to-date `main` (`git pull`) so the server runs what GitHub has.
 
 **3. Hugging Face Space**
 ```bash
@@ -42,10 +46,14 @@ Then add `APERTUS_API_KEY` as a Space secret.
 
 **4. Ricochet Cloud (or any Ricochet server)**
 The repository ships two item configs: `_ricochet.toml` (production, slug `archai-demo`, `access_type = "external"`) and `_ricochet.staging.toml` (staging, slug `archai-demo-staging`, `access_type = "private"`).
-Both describe the same FastAPI app (`content_type = "fast-api"`, entrypoint `app.py`, packages `uv.lock`) and exclude every directory the runtime does not read, so the deployed bundle is close to what the Dockerfile copies.
+Both describe the same FastAPI app (`content_type = "fast-api"`, entrypoint `app.py`, packages `uv.lock`).
+Both exclude everything the runtime does not read, so the bundle stays close to what the Dockerfile copies.
 
-Deploy with the **Actions → deploy-ricochet → Run workflow** dispatch: pick `staging` (default) or `prod` and run it.
-It installs mise with `scripts/mise-get.sh`, installs the pinned `ricochet` CLI 1.5.0 from `mise.lock`, deploys the checkout with `ricochet deploy . --follow`, and then runs `ricochet app settings update -p _ricochet.toml -f`, because a deploy ships files only and `[serve]` and other settings edits need that explicit update to reach the server.
+Deploy with the **Actions → deploy-ricochet → Run workflow** dispatch: pick `staging` (default) or `prod`, then run it.
+The workflow installs mise with `scripts/mise-get.sh` and pinned `ricochet` CLI 1.5.0 from `mise.lock`.
+It deploys the checkout with `ricochet deploy . --follow`.
+Then it runs `ricochet app settings update -p _ricochet.toml -f`.
+Deploy ships files only, so `[serve]` and other settings edits need that explicit update.
 
 Required GitHub repository secrets:
 
@@ -55,16 +63,19 @@ Required GitHub repository secrets:
 | `RICOCHET_SERVER` | The server URL, e.g. `https://INSTANCE-ORGANIZATION.cloud.ricochet.rs` (a Ricochet Cloud instance) |
 
 The Apertus key is never committed.
-Set it once per item as a Ricochet env var, from the item's **Environment Variables** page in the web UI or with the CLI:
+Set it once per item as a Ricochet env var from the item's **Environment Variables** page in the web UI, or with the CLI:
 ```bash
 ricochet app env-vars set -p _ricochet.toml APERTUS_API_KEY=<your key>   # secret: never echo it in a log
 ricochet app env-vars set -p _ricochet.toml APERTUS_BASE_URL=https://gateway.keera.ch/api/v1
 ricochet app env-vars set -p _ricochet.toml APERTUS_MODEL=apertus-v1-5-70b
 ```
-Without `APERTUS_API_KEY` the app still serves, extractively and cited (`/api/health` then reports `"apertus_configured": false`).
-The production item is `access_type = "external"` and `/api/ask` has no rate limit or quota, so keep `APERTUS_API_KEY` unset on production until a limit is in place or access is restricted.
+Without `APERTUS_API_KEY`, the app still serves, extractively and cited (`/api/health` then reports `"apertus_configured": false`).
+The production item uses `access_type = "external"` and `/api/ask` has no rate limit or quota.
+Keep `APERTUS_API_KEY` unset on production until a limit or access restriction exists.
 
-**First deploy (staging and production):** the first deploy of an item without a `content.id` creates it and writes the ID into the local `_ricochet.toml` — but the workflow's checkout is ephemeral, so run that first deploy from a local clone and commit the backfilled ID: for production run `ricochet deploy .` and copy `content.id` into `_ricochet.toml`.
+**First deploy (staging and production):** the first deploy of an item without a `content.id` creates it and writes the ID into the local `_ricochet.toml`.
+The workflow checkout is ephemeral, so run that first deploy from a local clone and commit the backfilled ID.
+For production, run `ricochet deploy .` and copy `content.id` into `_ricochet.toml`.
 For staging, back up the production config first and restore it after saving the staging ID:
 ```bash
 cp _ricochet.toml /tmp/archai-ricochet-prod.toml
@@ -72,7 +83,9 @@ cp _ricochet.staging.toml _ricochet.toml
 ricochet deploy .
 cp /tmp/archai-ricochet-prod.toml _ricochet.toml
 ```
-Copy the deployed staging `content.id` into `_ricochet.staging.toml`, then confirm `git diff` changes only that file.
-Every later deploy then updates the same item instead of creating a duplicate.
+Copy the deployed staging `content.id` into `_ricochet.staging.toml`.
+Confirm `git diff` changes only that file.
+Every later deploy updates the same item instead of creating a duplicate.
 
-After a deploy, check `https://SERVER/app/archai-demo-staging/api/health` for staging or `https://SERVER/app/archai-demo/api/health` for production until it reports `"ready": true` (the search index builds for about 20 s at startup; one instance is kept warm, `[serve] min_instances = 1`).
+After a deploy, check `https://SERVER/app/archai-demo-staging/api/health` for staging or `https://SERVER/app/archai-demo/api/health` for production until it reports `"ready": true`.
+The search index builds for about 20 s at startup; one instance stays warm, `[serve] min_instances = 1`.
