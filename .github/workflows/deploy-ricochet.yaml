@@ -30,6 +30,13 @@ jobs:
           RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
           RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
         run: mise exec -- ricochet login -k "$RICOCHET_API_KEY" -S "$RICOCHET_SERVER"
+      - name: Require staging content.id
+        if: inputs.target == 'staging'
+        run: |
+          if ! grep -qE '^[[:space:]]*id[[:space:]]*=' _ricochet.staging.toml; then
+            echo "::error::_ricochet.staging.toml has no content.id; run the first staging deploy from a local clone and commit the ID before dispatching this workflow."
+            exit 1
+          fi
       - name: Point _ricochet.toml at the staging item
         if: inputs.target == 'staging'
         run: cp _ricochet.staging.toml _ricochet.toml  # CI checkout only; the committed production _ricochet.toml is untouched
