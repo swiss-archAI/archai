@@ -42,14 +42,23 @@ jobs:
           RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
           RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
         run: mise exec -- ricochet login -k "$RICOCHET_API_KEY" -S "$RICOCHET_SERVER"
-      - name: Resolve staging content.id
-        if: inputs.target == 'staging'
+      - name: Resolve content.id
         env:
+          TARGET: ${{ inputs.target }}
           RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
           RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
         run: |
+          if [ "$TARGET" = "staging" ]; then
+            CONFIG=_ricochet.staging.toml
+            SLUG=archai-demo-staging
+            NAME="ArchAI demo (staging)"
+          else
+            CONFIG=_ricochet.toml
+            SLUG=archai-demo
+            NAME="ArchAI demo"
+          fi
           ITEMS="$(mise exec -- ricochet app list -F json)"
-          printf '%s' "$ITEMS" | python3 scripts/staging_id.py resolve _ricochet.staging.toml
+          printf '%s' "$ITEMS" | python3 scripts/staging_id.py resolve "$CONFIG" "$SLUG" "$NAME"
       - name: Point _ricochet.toml at the staging item
         if: inputs.target == 'staging'
         run: cp _ricochet.staging.toml _ricochet.toml  # CI checkout only; the committed production _ricochet.toml is untouched
@@ -58,24 +67,25 @@ jobs:
           RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
           RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
         run: mise exec -- ricochet deploy . --follow
-      - name: Save staging content.id
-        if: inputs.target == 'staging'
+      - name: Save content.id
+        env:
+          TARGET: ${{ inputs.target }}
         run: |
-          RESULT="$(python3 scripts/staging_id.py save _ricochet.staging.toml _ricochet.toml)"
+          if [ "$TARGET" = "staging" ]; then CONFIG=_ricochet.staging.toml; else CONFIG=_ricochet.toml; fi
+          RESULT="$(python3 scripts/staging_id.py save "$CONFIG" _ricochet.toml)"
           case "$RESULT" in
             created:*)
               ID="${RESULT#created:}"
-              echo "::warning::Staging item created; commit the updated _ricochet.staging.toml from the uploaded artifact."
+              echo "::warning::${TARGET} item created; commit the updated ${CONFIG} from the uploaded artifact."
               ;;
             *) ID="$RESULT" ;;
           esac
-          { echo "### Staging content.id"; echo "$ID"; echo "Commit _ricochet.staging.toml."; } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload staging config
-        if: inputs.target == 'staging'
+          { echo "### ${TARGET} content.id"; echo "$ID"; echo "Commit ${CONFIG}."; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload content config
         uses: actions/upload-artifact@v4
         with:
-          name: ricochet-staging-toml
-          path: _ricochet.staging.toml
+          name: ricochet-${{ inputs.target }}-toml
+          path: ${{ inputs.target == 'staging' && '_ricochet.staging.toml' || '_ricochet.toml' }}
       - name: Apply settings changes
         env:
           RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
