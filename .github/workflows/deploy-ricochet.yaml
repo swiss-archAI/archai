@@ -17,7 +17,7 @@ on:
         default: staging
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install mise (pinned, checksum-verified)
