@@ -67,10 +67,11 @@ Save the deploy secrets once as repository secrets, using placeholders until rea
 gh secret set RICOCHET_API_KEY --body '<ricochet-api-key>'
 gh secret set RICOCHET_SERVER --body 'https://<instance>-<organization>.cloud.ricochet.rs'
 ```
-The Ricochet API key needs `content.publish` and `content.read` scopes.
+The Ricochet API key needs `content.publish`, `content.read`, and `content.settings` scopes.
 The workflow fails fast when either secret is missing.
 
 The Apertus key is never committed.
+Run these commands after the first deploy backfills `content.id`.
 Set it once per item as a Ricochet env var from the item's **Environment Variables** page in the web UI, or with the CLI:
 ```bash
 ricochet app env-vars set -p _ricochet.toml APERTUS_API_KEY=<your key>   # secret: never echo it in a log
@@ -82,9 +83,10 @@ The production item uses `access_type = "external"` and `/api/ask` has no rate l
 Keep `APERTUS_API_KEY` unset on production until a limit or access restriction exists.
 
 **First deploy (staging and production):** the first deploy of an item without a `content.id` creates it and writes the ID into the local `_ricochet.toml`.
-For production, the workflow checkout is ephemeral, so run the first deploy from a local clone, copy `content.id` into `_ricochet.toml`, and commit it.
-For staging, the workflow resolves an existing staging item by slug and copies a newly created `content.id` back into `_ricochet.staging.toml`; it publishes that file as an artifact and prints the ID in the job summary.
-A local staging bootstrap can instead back up the production config, copy the deployed staging config back, then restore production:
+The workflow checkout is ephemeral, so commit the generated ID back.
+The workflow resolves an existing item by slug before deploy, and publishes a newly created `content.id` in the job summary and as a `ricochet-<target>-toml` artifact.
+For production, run `ricochet deploy .` from a local clone and commit `content.id` into `_ricochet.toml`, or copy it from the workflow artifact.
+For staging, a local bootstrap can back up production, copy the deployed staging config back, then restore production:
 ```bash
 cp _ricochet.toml /tmp/archai-ricochet-prod.toml
 cp _ricochet.staging.toml _ricochet.toml
