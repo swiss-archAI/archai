@@ -19,13 +19,15 @@ exclude = [
   "_ricochet.staging.toml",
   ".env*", "*.duckdb",
   # data/out: pipeline and evaluation outputs the running app never reads
-  "data/out/agent_traces*.jsonl", "data/out/apertus_enrichment*.jsonl",
+  # (keep agent_traces_v4_json.jsonl and run_manifest.json: /api/site reads them)
+  "data/out/agent_traces.jsonl", "data/out/agent_traces_v3_local.jsonl", "data/out/agent_traces_v4.jsonl",
+  "data/out/apertus_enrichment*.jsonl",
   "data/out/qa_eval*", "data/out/qa_answer_check*",
   "data/out/confidence_cases.jsonl", "data/out/confidence_eval.json",
   "data/out/data_eval*", "data/out/tool_bench*",
   "data/out/records.csv", "data/out/records_invalid.jsonl", "data/out/records.context.jsonld",
   "data/out/stapfer_documents.csv", "data/out/consultations.csv", "data/out/bern_eval_low_similarity.csv",
-  "data/out/croissant.json", "data/out/export_stats.json", "data/out/link_stats.json", "data/out/run_manifest.json",
+  "data/out/croissant.json", "data/out/export_stats.json", "data/out/link_stats.json",
 ]
 
 [language]

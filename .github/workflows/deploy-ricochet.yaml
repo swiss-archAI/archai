@@ -2,6 +2,8 @@ name: deploy-ricochet
 # Deploys the FastAPI web demo to a Ricochet server (staging item or production item, chosen by
 # the dispatcher). Deploy ships files only; [serve] and other settings edits additionally need the
 # explicit `ricochet app settings update` step, which is why it runs after every deploy.
+permissions:
+  contents: read
 on:
   workflow_dispatch:
     inputs:
@@ -15,8 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install the ricochet CLI
-        run: curl -fsSL https://raw.githubusercontent.com/ricochet-rs/cli/main/install.sh | sh
+      - name: Install the ricochet CLI (pinned)
+        env:
+          RICOCHET_VERSION: "1.5.0"  # matches the CLI the config was validated with
+        run: curl -fsSL "https://raw.githubusercontent.com/ricochet-rs/cli/v${RICOCHET_VERSION}/install.sh" | sh
       - name: Authenticate
         env:
           RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
