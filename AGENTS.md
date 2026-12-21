@@ -6,6 +6,7 @@ This file is the project's committed home for project-intrinsic agent knowledge:
 
 ## Working in this repository
 
+- Never force-push a pull-request branch. Add follow-up commits so review history stays intact.
 - Run the tests the way the Justfile and CI do: `just test` (= `uv run --all-groups python -m pytest -q tests`; `pythonpath = ["src"]` in `pyproject.toml` replaces the old `PYTHONPATH=src`). CI (`.github/workflows/tests.yml`) additionally boots `app.py` and greps the JSON of `/api/ask` for a citation signature, so a change that drops `sources[]` breaks it even when the tests pass.
 - Dependencies and tasks are `uv` + `just`: `pyproject.toml` (with the committed `uv.lock`) is the single source of dependency truth and `Justfile` the only runner — there is no `Makefile` and no `requirements*.txt`. `just setup` builds `.venv` from the lock with Python 3.12 (the runtime the Dockerfile and CI use); the recipes run through `uv run --all-groups` and export `PYTHONPATH=src`, because the project is not installed as a package.
 - Everything in `src/archai` reads `data/out/` relative to the *working directory*: run from the repository root (`app.py` `chdir`s to its own root itself).
