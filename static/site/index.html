@@ -603,7 +603,7 @@ button{font:inherit}
   <div style="margin-top:18px;display:flex;flex-wrap:wrap;gap:8px 22px;font-family:'IBM Plex Mono',monospace;font-size:11.5px">
     <a href="{{ astaSrc }}" target="_blank" rel="noopener noreferrer" style="color:#7d735f;text-decoration:none" style-hover="color:#c9a45c">↗ Bragg et al., AstaBench, ICLR 2026 · Tables 5 and 6</a>
     <a href="https://allenai.org/asta/bench" target="_blank" rel="noopener noreferrer" style="color:#7d735f;text-decoration:none" style-hover="color:#c9a45c">↗ allenai.org/asta/bench · live leaderboard</a>
-    <a href="/api/metrics" target="_blank" rel="noopener noreferrer" style="color:#7d735f;text-decoration:none" style-hover="color:#c9a45c">↗ ArchAI figures · /api/metrics</a>
+    <a href="../api/metrics" target="_blank" rel="noopener noreferrer" style="color:#7d735f;text-decoration:none" style-hover="color:#c9a45c">↗ ArchAI figures · /api/metrics</a>
   </div>
 </div>
 </sc-if>
@@ -1614,7 +1614,7 @@ const exportSourcesPdf = async q => {
   w.document.write('<!doctype html><meta charset="utf-8"><title>Preparing the sources…</title><body style="margin:0;display:grid;place-items:center;height:100vh;background:#f5efe2;color:#3a3226;font:16px Georgia,serif">Collecting ' + srcs.length + ' cited sources…</body>');
   const recs = {};
   await Promise.all([...new Set(srcs.map(x => x.doc_id).filter(Boolean))].slice(0, 60).map(id =>
-    fetch('/api/record/' + encodeURIComponent(id)).then(r => r.ok ? r.json() : null).then(j => { if (j) recs[id] = j; }).catch(() => {})));
+    fetch('../api/record/' + encodeURIComponent(id)).then(r => r.ok ? r.json() : null).then(j => { if (j) recs[id] = j; }).catch(() => {})));
   const nc = full.number_check || {}, when = new Date();
   const ncText = full.answer_source === 'aggregate' ? 'computed by code from the cited records' : nc.ok === false ? 'blocked: ' + (nc.failures || []).join(', ') : 'every number found in its cited source';
   const items = srcs.map(x => {
@@ -1677,9 +1677,9 @@ class Component extends DCLogic {
     hR: 0, hSel: {}, hRev: false, hRevT: 0, hTotal: 0, hRes: null,
     mx: 0.5, my: 0.3, tab: 0, tick: 0, enterT: 0, pipeT: -1, sel: 3, agentT: 0, agentPlay: false, simQ: 0, simT: -1, onbT: -1, spd: { pipe: 1, agent: 1, onb: 1 }, impReq: 2186, impMin: 45, impShare: 40, impCost: 90, pdfBusy: false };
   componentDidMount() {
-    fetch('/api/metrics').then(r => r.ok ? r.json() : null).then(j => j && j.metrics && this.setState({ metrics: j.metrics })).catch(() => {});
+    fetch('../api/metrics').then(r => r.ok ? r.json() : null).then(j => j && j.metrics && this.setState({ metrics: j.metrics })).catch(() => {});
     let tries = 0, base = false;  // /api/site: real examples for every tab; the simulator's answers arrive once they have run
-    const site = () => fetch('/api/site').then(r => r.ok ? r.json() : null).then(d => {
+    const site = () => fetch('../api/site').then(r => r.ok ? r.json() : null).then(d => {
       if (d && !base) { applySite(d); base = true; this.setState({ site: true }); }
       else if (d && applySim(d.sim)) this.setState({ simLive: true });
       if ((!d || !d.sim) && ++tries < 30) this.siteT = setTimeout(site, 10000);
@@ -1983,7 +1983,7 @@ class Component extends DCLogic {
     let item = null;
     const lang = detectLang(text);
     try {
-      const res = await fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: text }) });
+      const res = await fetch('../api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: text }) });
       if (res.ok) item = liveSim(await res.json(), text);
     } catch (e) { item = null; }
     if (!item) try {

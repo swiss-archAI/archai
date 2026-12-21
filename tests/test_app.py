@@ -6,7 +6,7 @@ import app
 
 def test_root_redirects_to_site():
     r = next(r for r in app.app.routes if getattr(r, "path", None) == "/").endpoint()
-    assert r.status_code == 307 and r.headers["location"] == "/site/"
+    assert r.status_code == 307 and r.headers["location"] == "site/"
 
 
 def test_site_mount_serves_page_and_runtime():

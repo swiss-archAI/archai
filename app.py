@@ -185,7 +185,7 @@ def corpus_stats(query: str = "all", section: str | None = None, page: int | Non
 
 @app.get("/")
 def index():  # a redirect, not the page itself: the site loads ./support.js relative to /site/
-    return RedirectResponse("/site/")
+    return RedirectResponse("site/")
 
 
 # the ArchAI presentation site (6 tabs); its Q&A simulator calls /api/ask and its evidence tab /api/metrics
