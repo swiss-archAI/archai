@@ -2,6 +2,9 @@ name: deploy-ricochet
 # Deploys the FastAPI web demo to a Ricochet server (staging item or production item, chosen by
 # the dispatcher). Deploy ships files only; [serve] and other settings edits additionally need the
 # explicit `ricochet app settings update` step, which is why it runs after every deploy.
+# Required repository secret placeholders (set values in GitHub, never commit them):
+#   RICOCHET_API_KEY  <ricochet-api-key>
+#   RICOCHET_SERVER   https://<instance>-<organization>.cloud.ricochet.rs
 permissions:
   contents: read
 on:
@@ -25,6 +28,15 @@ jobs:
         run: |
           mise trust mise.toml
           mise install --locked
+      - name: Check deploy secrets
+        env:
+          RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
+          RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
+        run: |
+          if [ -z "$RICOCHET_API_KEY" ] || [ -z "$RICOCHET_SERVER" ]; then
+            echo "::error::Set GitHub repository secrets RICOCHET_API_KEY and RICOCHET_SERVER before dispatching this workflow."
+            exit 1
+          fi
       - name: Authenticate
         env:
           RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}

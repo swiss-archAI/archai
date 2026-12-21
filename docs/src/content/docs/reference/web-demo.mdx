@@ -62,6 +62,14 @@ Required GitHub repository secrets:
 | `RICOCHET_API_KEY` | An API key of a Ricochet account on the target server |
 | `RICOCHET_SERVER` | The server URL, e.g. `https://INSTANCE-ORGANIZATION.cloud.ricochet.rs` (a Ricochet Cloud instance) |
 
+Save the deploy secrets once as repository secrets, using placeholders until real values exist:
+```bash
+gh secret set RICOCHET_API_KEY --body '<ricochet-api-key>'
+gh secret set RICOCHET_SERVER --body 'https://<instance>-<organization>.cloud.ricochet.rs'
+```
+The Ricochet API key needs `content.publish` and `content.read` scopes.
+The workflow fails fast when either secret is missing.
+
 The Apertus key is never committed.
 Set it once per item as a Ricochet env var from the item's **Environment Variables** page in the web UI, or with the CLI:
 ```bash
