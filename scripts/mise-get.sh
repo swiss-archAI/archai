@@ -12,13 +12,15 @@ if [ "${1:-}" = "--force" ]; then
   FORCE="--force"
 fi
 
+log() { printf '%s\n' "$*" >&2; }
+
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 VERSION="$(grep -oE '"github:jdx/mise" = \{ version = "[0-9.]+' "$ROOT/mise.toml" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+$')"
 if [ -z "$VERSION" ]; then
   echo "could not read the mise pin from mise.toml" >&2
   exit 1
 fi
-echo "required mise >= $VERSION"
+log "required mise >= $VERSION"
 
 # dotted numeric triple comparison: exit 0 when $1 >= $2
 version_ge() {
@@ -33,19 +35,20 @@ version_ge() {
 }
 
 if [ "$FORCE" != "--force" ]; then
-  EXISTING="$(command -v mise 2>/dev/null || true)"
-  if [ -n "$EXISTING" ]; then
+  for EXISTING in "$(command -v mise 2>/dev/null || true)" "$HOME/.local/bin/mise" "/usr/local/bin/mise"; do
+    [ -n "$EXISTING" ] && [ -x "$EXISTING" ] || continue
     INSTALLED="$("$EXISTING" --version 2>/dev/null | grep -oE '[0-9]{4}\.[0-9]+\.[0-9]+' | head -1)"
     if [ -n "$INSTALLED" ] && version_ge "$INSTALLED" "$VERSION"; then
-      echo "reusing mise $INSTALLED at $EXISTING (>= $VERSION)"
+      log "reusing mise $INSTALLED at $EXISTING (>= $VERSION)"
+      printf '%s\n' "$EXISTING"
       exit 0
     fi
     if [ -n "$INSTALLED" ]; then
-      echo "mise at $EXISTING is $INSTALLED, older than $VERSION; installing $VERSION"
+      log "mise at $EXISTING is $INSTALLED, older than $VERSION; installing $VERSION"
     fi
-  fi
+  done
 else
-  echo "force reinstall of mise $VERSION"
+  log "force reinstall of mise $VERSION"
 fi
 
 ARCH="$(uname -m)"
@@ -53,7 +56,7 @@ case "$ARCH" in
   x86_64 | amd64) TARGET=x64 ;;
   aarch64 | arm64) TARGET=arm64 ;;
   *)
-    echo "unsupported arch: $ARCH" >&2
+    log "unsupported arch: $ARCH"
     exit 1
     ;;
 esac
@@ -62,7 +65,7 @@ case "$(uname -s)" in
   Linux) PLATFORM="linux-$TARGET-musl" ;;
   Darwin) PLATFORM="macos-$TARGET" ;;
   *)
-    echo "unsupported OS: $(uname -s)" >&2
+    log "unsupported OS: $(uname -s)"
     exit 1
     ;;
 esac
@@ -72,7 +75,7 @@ BASE="https://github.com/jdx/mise/releases/download/v$VERSION"
 
 EXPECTED="$(curl -LsSf "$BASE/SHASUMS256.txt" | awk -v f="./$ASSET" '$2 == f { print $1 }')"
 if [ -z "$EXPECTED" ]; then
-  echo "no sha256 for $ASSET in $BASE/SHASUMS256.txt" >&2
+  log "no sha256 for $ASSET in $BASE/SHASUMS256.txt"
   exit 1
 fi
 
@@ -83,13 +86,13 @@ else
   mkdir -p "$BIN_DIR"
   case ":$PATH:" in
     *":$BIN_DIR:"*) ;;
-    *) echo "note: add $BIN_DIR to PATH, or run through it" >&2 ;;
+    *) log "note: add $BIN_DIR to PATH, or run through it" ;;
   esac
 fi
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-echo "getting $BASE/$ASSET"
+log "getting $BASE/$ASSET"
 curl -LsSf -o "$TMP/$ASSET" "$BASE/$ASSET"
 if command -v sha256sum >/dev/null 2>&1; then
   ACTUAL="$(sha256sum "$TMP/$ASSET" | awk '{ print $1 }')"
@@ -97,18 +100,19 @@ else
   ACTUAL="$(shasum -a 256 "$TMP/$ASSET" | awk '{ print $1 }')"
 fi
 if [ "$ACTUAL" != "$EXPECTED" ]; then
-  echo "sha256 mismatch for $ASSET" >&2
-  echo "  expected $EXPECTED" >&2
-  echo "  actual   $ACTUAL" >&2
+  log "sha256 mismatch for $ASSET"
+  log "  expected $EXPECTED"
+  log "  actual   $ACTUAL"
   exit 1
 fi
-echo "sha256 verified: $ACTUAL"
+log "sha256 verified: $ACTUAL"
 tar xzf "$TMP/$ASSET" -C "$TMP"
 mv "$TMP/mise/bin/mise" "$BIN_DIR/mise"
 chmod +x "$BIN_DIR/mise"
 # prove the binary actually runs here before any recipe depends on it
 if ! "$BIN_DIR/mise" --version; then
-  echo "the installed mise does not run on this platform" >&2
+  log "the installed mise does not run on this platform"
   exit 1
 fi
-echo "installed at $BIN_DIR/mise"
+log "installed at $BIN_DIR/mise"
+printf '%s\n' "$BIN_DIR/mise"

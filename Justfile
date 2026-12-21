@@ -24,8 +24,10 @@ default:
 
 # Install the pinned toolchain (mise, then every tool mise.lock records) and .venv.
 setup:
-    just mise-get
-    mise install --locked
+    #!/bin/sh
+    set -eu
+    MISE="$(sh scripts/mise-get.sh)"
+    "$MISE" install --locked
     uv sync --all-groups
 
 # Provide the mise binary version pinned in mise.toml (checksum-verified bootstrap).
@@ -34,13 +36,18 @@ mise-get:
 
 # Regenerate mise.lock after changing a version in mise.toml.
 mise-lock:
-    mise lock
+    #!/bin/sh
+    set -eu
+    MISE="$(sh scripts/mise-get.sh)"
+    "$MISE" lock
 
 # Show the deploy CLI installed from mise.lock.
 deploy-cli:
-    just mise-get
-    mise install --locked
-    mise exec -- ricochet --version
+    #!/bin/sh
+    set -eu
+    MISE="$(sh scripts/mise-get.sh)"
+    "$MISE" install --locked
+    "$MISE" exec -- ricochet --version
 
 # Web demo on http://127.0.0.1:{{port}} (reads .env if present).
 run:

@@ -76,8 +76,15 @@ limit or quota, so keep `APERTUS_API_KEY` unset on production until a limit is i
 **First deploy (staging and production):** the first deploy of an item without a `content.id` creates it and writes
 the ID into the local `_ricochet.toml` — but the workflow's checkout is ephemeral, so run that first deploy from a
 local clone and commit the backfilled ID: for production run `ricochet deploy .` and copy `content.id` into
-`_ricochet.toml`; for staging copy `_ricochet.staging.toml` over `_ricochet.toml`, deploy, and copy the ID into
-`_ricochet.staging.toml`. Every later deploy then updates the same item instead of creating a duplicate.
+`_ricochet.toml`. For staging, back up the production config first and restore it after saving the staging ID:
+```bash
+cp _ricochet.toml /tmp/archai-ricochet-prod.toml
+cp _ricochet.staging.toml _ricochet.toml
+ricochet deploy .
+cp /tmp/archai-ricochet-prod.toml _ricochet.toml
+```
+Copy the deployed staging `content.id` into `_ricochet.staging.toml`, then confirm `git diff` changes only that file.
+Every later deploy then updates the same item instead of creating a duplicate.
 
 After a deploy, check `https://SERVER/app/archai-demo-staging/api/health` for staging or
 `https://SERVER/app/archai-demo/api/health` for production until it reports `"ready": true`
