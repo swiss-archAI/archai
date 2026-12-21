@@ -88,4 +88,4 @@ Every later deploy then updates the same item instead of creating a duplicate.
 
 After a deploy, check `https://SERVER/app/archai-demo-staging/api/health` for staging or
 `https://SERVER/app/archai-demo/api/health` for production until it reports `"ready": true`
-(the search index builds for about 20 s at startup; cold starts are on, `[serve] min_instances = 0`).
+(the search index builds for about 20 s at startup; one instance is kept warm, `[serve] min_instances = 1`).

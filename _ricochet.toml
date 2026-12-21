@@ -35,9 +35,9 @@ exclude = [
 name = "python"
 packages = "uv.lock"
 
-# Demo scale: allow a cold start (the search index builds in ~20 s at startup), scale out modestly.
+# Demo scale: keep one instance warm (the search index builds in ~20 s at startup), scale out modestly.
 [serve]
-min_instances = 0
+min_instances = 1
 max_instances = 3
 spawn_threshold = 80
 max_connections = 10
