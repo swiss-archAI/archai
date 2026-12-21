@@ -17,17 +17,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install the ricochet CLI (pinned)
-        env:
-          RICOCHET_VERSION: "1.5.0"  # matches the CLI the config was validated with
-        run: curl -fsSL "https://raw.githubusercontent.com/ricochet-rs/cli/v${RICOCHET_VERSION}/install.sh" | sh
+      - name: Install mise (pinned, checksum-verified)
+        run: |
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          sh scripts/mise-get.sh
+      - name: Install pinned ricochet CLI from mise.lock
+        run: |
+          mise trust mise.toml
+          mise install --locked
       - name: Authenticate
         env:
           RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
           RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
-        run: |
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          ricochet login -k "$RICOCHET_API_KEY" -S "$RICOCHET_SERVER"
+        run: mise exec -- ricochet login -k "$RICOCHET_API_KEY" -S "$RICOCHET_SERVER"
       - name: Point _ricochet.toml at the staging item
         if: inputs.target == 'staging'
         run: cp _ricochet.staging.toml _ricochet.toml  # CI checkout only; the committed production _ricochet.toml is untouched
@@ -35,9 +37,9 @@ jobs:
         env:
           RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
           RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
-        run: ricochet deploy . --follow
+        run: mise exec -- ricochet deploy . --follow
       - name: Apply settings changes
         env:
           RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
           RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
-        run: ricochet app settings update -p _ricochet.toml -f
+        run: mise exec -- ricochet app settings update -p _ricochet.toml -f

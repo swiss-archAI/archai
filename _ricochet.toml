@@ -17,7 +17,7 @@ exclude = [
   "tests/**", "docs/**", "presentation/**", "notebooks/**", "deploy/**", "scripts/**",
   "Dockerfile", "docker-compose.yml", "deploy_hf.py", "Justfile",
   ".dockerignore", ".gitignore", "AGENTS.md", "CLAUDE.md", "LICENSE", "README.md",
-  "_ricochet.staging.toml",
+  "_ricochet.staging.toml", "mise.toml", "mise.lock",
   ".env*", "*.duckdb",
   # data/out: pipeline and evaluation outputs the running app never reads
   # (keep agent_traces_v4_json.jsonl and run_manifest.json: /api/site reads them)
