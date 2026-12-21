@@ -110,7 +110,7 @@ tar xzf "$TMP/$ASSET" -C "$TMP"
 mv "$TMP/mise/bin/mise" "$BIN_DIR/mise"
 chmod +x "$BIN_DIR/mise"
 # prove the binary actually runs here before any recipe depends on it
-if ! "$BIN_DIR/mise" --version; then
+if ! "$BIN_DIR/mise" --version >&2; then
   log "the installed mise does not run on this platform"
   exit 1
 fi
