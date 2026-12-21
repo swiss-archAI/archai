@@ -12,9 +12,11 @@ tags = ["archai", "demo", "staging"]
 # Keep the bundle to what the app serves (app.py, src/, static/, data/out/, data/onboard/ —
 # the same set the Dockerfile copies) and drop pipeline artifacts, tests, docs and VCS/CI dirs.
 exclude = [
-  ".git/**", ".github/**", ".pi/**", ".pytest_cache/**", ".ruff_cache/**",
+  ".git", ".git/**", ".github/**", ".pi/**", ".pytest_cache/**", ".ruff_cache/**",
   "tests/**", "docs/**", "presentation/**", "notebooks/**", "deploy/**", "scripts/**",
   "Dockerfile", "docker-compose.yml", "deploy_hf.py", "Justfile",
+  ".dockerignore", ".gitignore", "AGENTS.md", "CLAUDE.md", "LICENSE", "README.md",
+  "_ricochet.staging.toml",
   ".env*", "*.duckdb",
   # data/out: pipeline and evaluation outputs the running app never reads
   "data/out/agent_traces*.jsonl", "data/out/apertus_enrichment*.jsonl",
