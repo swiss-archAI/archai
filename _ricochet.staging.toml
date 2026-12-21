@@ -1,0 +1,38 @@
+# Staging item for the ArchAI web demo (FastAPI). CI copies this file over _ricochet.toml for a
+# staging deploy (.github/workflows/deploy-ricochet.yaml); the committed _ricochet.toml keeps the
+# production item. Schema: the ricochet CLI `_ricochet.toml` reference (docs.ricochet.rs).
+[content]
+name = "ArchAI demo (staging)"
+slug = "archai-demo-staging"
+entrypoint = "app.py"
+access_type = "private"
+content_type = "fast-api"
+summary = "Cited Q&A over Swiss archive datasets (Stapfer-Enquête 1799, Federal Consultations). Staging item."
+tags = ["archai", "demo", "staging"]
+# Keep the bundle to what the app serves (app.py, src/, static/, data/out/, data/onboard/ —
+# the same set the Dockerfile copies) and drop pipeline artifacts, tests, docs and VCS/CI dirs.
+exclude = [
+  ".git/**", ".github/**", ".pi/**", ".pytest_cache/**", ".ruff_cache/**",
+  "tests/**", "docs/**", "presentation/**", "notebooks/**", "deploy/**", "scripts/**",
+  "Dockerfile", "docker-compose.yml", "deploy_hf.py", "Justfile",
+  ".env*", "*.duckdb",
+  # data/out: pipeline and evaluation outputs the running app never reads
+  "data/out/agent_traces*.jsonl", "data/out/apertus_enrichment*.jsonl",
+  "data/out/qa_eval*", "data/out/qa_answer_check*",
+  "data/out/confidence_cases.jsonl", "data/out/confidence_eval.json",
+  "data/out/data_eval*", "data/out/tool_bench*",
+  "data/out/records.csv", "data/out/records_invalid.jsonl", "data/out/records.context.jsonld",
+  "data/out/stapfer_documents.csv", "data/out/consultations.csv", "data/out/bern_eval_low_similarity.csv",
+  "data/out/croissant.json", "data/out/export_stats.json", "data/out/link_stats.json", "data/out/run_manifest.json",
+]
+
+[language]
+name = "python"
+packages = "uv.lock"
+
+# Demo scale: allow a cold start (the search index builds in ~20 s at startup), scale out modestly.
+[serve]
+min_instances = 0
+max_instances = 3
+spawn_threshold = 80
+max_connections = 10

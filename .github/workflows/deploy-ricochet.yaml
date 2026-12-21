@@ -1,0 +1,39 @@
+name: deploy-ricochet
+# Deploys the FastAPI web demo to a Ricochet server (staging item or production item, chosen by
+# the dispatcher). Deploy ships files only; [serve] and other settings edits additionally need the
+# explicit `ricochet app settings update` step, which is why it runs after every deploy.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Which Ricochet item to deploy"
+        type: choice
+        options: [staging, prod]
+        default: staging
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the ricochet CLI
+        run: curl -fsSL https://raw.githubusercontent.com/ricochet-rs/cli/main/install.sh | sh
+      - name: Authenticate
+        env:
+          RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
+          RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
+        run: |
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          ricochet login -k "$RICOCHET_API_KEY" -S "$RICOCHET_SERVER"
+      - name: Point _ricochet.toml at the staging item
+        if: inputs.target == 'staging'
+        run: cp _ricochet.staging.toml _ricochet.toml  # CI checkout only; the committed production _ricochet.toml is untouched
+      - name: Deploy
+        env:
+          RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
+          RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
+        run: ricochet deploy . --follow
+      - name: Apply settings changes
+        env:
+          RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
+          RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
+        run: ricochet app settings update -p _ricochet.toml -f
