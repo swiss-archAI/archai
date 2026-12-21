@@ -82,9 +82,9 @@ The production item uses `access_type = "external"` and `/api/ask` has no rate l
 Keep `APERTUS_API_KEY` unset on production until a limit or access restriction exists.
 
 **First deploy (staging and production):** the first deploy of an item without a `content.id` creates it and writes the ID into the local `_ricochet.toml`.
-The workflow checkout is ephemeral, so run that first deploy from a local clone and commit the backfilled ID.
-For production, run `ricochet deploy .` and copy `content.id` into `_ricochet.toml`.
-For staging, back up the production config, copy the deployed staging config back, then restore production:
+For production, the workflow checkout is ephemeral, so run the first deploy from a local clone, copy `content.id` into `_ricochet.toml`, and commit it.
+For staging, the workflow resolves an existing staging item by slug and copies a newly created `content.id` back into `_ricochet.staging.toml`; it publishes that file as an artifact and prints the ID in the job summary.
+A local staging bootstrap can instead back up the production config, copy the deployed staging config back, then restore production:
 ```bash
 cp _ricochet.toml /tmp/archai-ricochet-prod.toml
 cp _ricochet.staging.toml _ricochet.toml
@@ -93,7 +93,8 @@ cp _ricochet.toml _ricochet.staging.toml
 cp /tmp/archai-ricochet-prod.toml _ricochet.toml
 ```
 The deployed `content.id` is now in `_ricochet.staging.toml`.
-Confirm `git diff` changes only that file.
+Copy the staging `content.id` from the artifact or job summary and commit it.
+Confirm `git diff` changes only `_ricochet.staging.toml`.
 Every later deploy updates the same item instead of creating a duplicate.
 
 After a deploy, check `https://SERVER/app/archai-demo-staging/api/health` for staging or `https://SERVER/app/archai-demo/api/health` for production until it reports `"ready": true`.

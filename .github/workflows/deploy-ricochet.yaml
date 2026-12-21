@@ -42,13 +42,14 @@ jobs:
           RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
           RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
         run: mise exec -- ricochet login -k "$RICOCHET_API_KEY" -S "$RICOCHET_SERVER"
-      - name: Require staging content.id
+      - name: Resolve staging content.id
         if: inputs.target == 'staging'
+        env:
+          RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
+          RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
         run: |
-          if ! grep -qE '^[[:space:]]*id[[:space:]]*=' _ricochet.staging.toml; then
-            echo "::error::_ricochet.staging.toml has no content.id; run the first staging deploy from a local clone and commit the ID before dispatching this workflow."
-            exit 1
-          fi
+          ITEMS="$(mise exec -- ricochet app list -F json)"
+          printf '%s' "$ITEMS" | python3 scripts/staging_id.py resolve _ricochet.staging.toml
       - name: Point _ricochet.toml at the staging item
         if: inputs.target == 'staging'
         run: cp _ricochet.staging.toml _ricochet.toml  # CI checkout only; the committed production _ricochet.toml is untouched
@@ -57,6 +58,24 @@ jobs:
           RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
           RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
         run: mise exec -- ricochet deploy . --follow
+      - name: Save staging content.id
+        if: inputs.target == 'staging'
+        run: |
+          RESULT="$(python3 scripts/staging_id.py save _ricochet.staging.toml _ricochet.toml)"
+          case "$RESULT" in
+            created:*)
+              ID="${RESULT#created:}"
+              echo "::warning::Staging item created; commit the updated _ricochet.staging.toml from the uploaded artifact."
+              ;;
+            *) ID="$RESULT" ;;
+          esac
+          { echo "### Staging content.id"; echo "$ID"; echo "Commit _ricochet.staging.toml."; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload staging config
+        if: inputs.target == 'staging'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ricochet-staging-toml
+          path: _ricochet.staging.toml
       - name: Apply settings changes
         env:
           RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
