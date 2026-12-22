@@ -76,7 +76,7 @@ Set it once per item as a Ricochet env var from the item's **Environment Variabl
 ```bash
 ricochet app env-vars set -p _ricochet.toml APERTUS_API_KEY=<your key>   # secret: never echo it in a log
 ricochet app env-vars set -p _ricochet.toml APERTUS_BASE_URL=https://gateway.keera.ch/api/v1
-ricochet app env-vars set -p _ricochet.toml APERTUS_MODEL=apertus-v1-5-70b
+ricochet app env-vars set -p _ricochet.toml APERTUS_MODEL=apertus-v1-5-8b
 ```
 Without `APERTUS_API_KEY`, the app still serves, extractively and cited (`/api/health` then reports `"apertus_configured": false`).
 The production item uses `access_type = "external"` and `/api/ask` has no rate limit or quota.
