@@ -17,7 +17,7 @@
     "@fontsource/ibm-plex-sans": "^5.3.0",
     "@fontsource/instrument-serif": "^5.3.0",
     "@tailwindcss/vite": "^4.3.3",
-    "astro": "7.3.3",
+    "astro": "7.5.3",
     "reveal.js": "^6.0.0",
     "tailwindcss": "^4.3.3"
   },

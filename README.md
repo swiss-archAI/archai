@@ -106,10 +106,10 @@ circuit breaker → deterministic-only output if Apertus is unreachable, schema-
 
 ### Diagrams
 The two rendered diagrams - one engineering map for engineers, one plain-language overview - now live in the documentation site: [Technical architecture](docs/src/content/docs/diagrams/technical.mdx) and [Overview](docs/src/content/docs/diagrams/overview.mdx).
-Mermaid sources move with them: [`docs/public/architecture/architecture-technical.mmd`](docs/public/architecture/architecture-technical.mmd) and [`docs/public/architecture/architecture-overview.mmd`](docs/public/architecture/architecture-overview.mmd), re-rendered with `mmdr -i docs/public/architecture/architecture-technical.mmd -o docs/public/architecture/architecture-technical.png -e png`.
+Excalidraw sources move with them: [`docs/public/architecture/architecture-technical.excalidraw`](docs/public/architecture/architecture-technical.excalidraw) and [`docs/public/architecture/architecture-overview.excalidraw`](docs/public/architecture/architecture-overview.excalidraw); open them in Excalidraw to edit, and export the PNGs beside them at 2x scale.
 
 ## Documentation
-The deep reference now lives in an [Astro Starlight](https://starlight.astro.build/) site under `docs/`; build it with `cd docs && bun install && bun run build` (CI builds it and uploads the result as a workflow artifact).
+The deep reference now lives in an [Astro Starlight](https://starlight.astro.build/) site under `docs/`. `just docs` builds it, serves it at <http://127.0.0.1:4400/> and opens that address in the browser the system is configured with - the address the demo's Architecture buttons already link to; `ARCH_DOCS_BROWSER=Zen just docs` names a browser instead, and it needs [bun](https://bun.sh/). CI builds the site with `cd docs && bun install --frozen-lockfile && bun run build` and uploads the result as a workflow artifact.
 This README keeps the orientation, and each section below is a page in the site:
 - [Rebuild from the raw data](docs/src/content/docs/reference/rebuild.mdx)
 - [Outputs (data/out/)](docs/src/content/docs/reference/outputs.mdx)

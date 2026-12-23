@@ -19,7 +19,7 @@ jobs:
   deploy:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Install mise (pinned, checksum-verified)
         run: |
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
@@ -82,7 +82,7 @@ jobs:
           esac
           { echo "### ${TARGET} content.id"; echo "$ID"; echo "Commit ${CONFIG}."; } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload content config
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ricochet-${{ inputs.target }}-toml
           path: ${{ inputs.target == 'staging' && '_ricochet.staging.toml' || '_ricochet.toml' }}
