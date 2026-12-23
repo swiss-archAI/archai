@@ -10,7 +10,7 @@
 # Localhost only (127.0.0.1): nothing is exposed beyond this machine.
 services:
   metadata-db:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: superset
       POSTGRES_PASSWORD: superset
@@ -24,7 +24,7 @@ services:
       retries: 20
 
   redis:
-    image: redis:7-alpine
+    image: redis:8-alpine
     volumes:
       - superset-redis:/data
 
