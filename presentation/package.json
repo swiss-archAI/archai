@@ -10,19 +10,20 @@
     "stage": "bun run build && rm -rf dist-upload && cp -R dist dist-upload",
     "preview": "bun run setup && astro preview",
     "build:single": "bun run setup && SINGLE_FILE=1 bunx astro build && bun scripts/single-file.mjs",
-    "check": "astro check"
+    "check": "astro sync && tsc --noEmit --runExternalCode"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",
     "@fontsource/ibm-plex-sans": "^5.3.0",
     "@fontsource/instrument-serif": "^5.3.0",
     "@tailwindcss/vite": "^4.3.3",
-    "astro": "7.3.3",
+    "astro": "7.4.0",
     "reveal.js": "^6.0.0",
     "tailwindcss": "^4.3.3"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.9",
+    "@astrojs/ts-content-mapper": "^0.2.1",
+    "esbuild": "^0.28.2",
     "typescript": "^7.0.0"
   }
 }
