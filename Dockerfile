@@ -1,4 +1,4 @@
-FROM python:3.12.16-slim
+FROM python:3.15.3-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=7860
 # uv installs the locked runtime dependencies into /app/.venv; the dev, lint and notebook groups stay out of the
 # image, and `uv sync --locked` fails the build rather than silently resolving something new.
