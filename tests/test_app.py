@@ -73,16 +73,43 @@ def test_global_llm_daily_budget_with_key(monkeypatch, _isolated_limits):
     monkeypatch.setattr(app.llm, "KEY", "test-key")
     calls = {"n": 0}
 
-    def fake_answer(*a, **k):
-        calls["n"] += 1
-        app.llm.on_call()  # one Apertus request per answer
-        return {"sources": []}
+    def fake_answer(idx, q, k, use_llm, rewrite):
+        if use_llm:
+            app.llm.on_call()  # one Apertus request per answer
+            calls["n"] += 1
+        return {"sources": [], "answer_source": "apertus" if use_llm else "extractive"}
     monkeypatch.setattr(app.qa, "answer", fake_answer)
-    assert isinstance(_ask(xff="203.0.113.9"), dict)
-    assert isinstance(_ask(xff="203.0.113.9"), dict)
-    limited = _ask(xff="203.0.113.9")
-    assert limited.status_code == 429 and int(limited.headers["retry-after"]) >= 1
+    for _ in range(2):
+        assert _ask(xff="203.0.113.9") == {"sources": [], "answer_source": "apertus"}
+    assert _ask(xff="203.0.113.9") == {"sources": [], "answer_source": "extractive", "apertus_limited": True}
     assert calls["n"] == 2
+    _isolated_limits["t"] += 86400  # the next UTC day
+    assert _ask(xff="203.0.113.9")["answer_source"] == "apertus"
+
+
+def test_budget_running_out_mid_question_answers_without_apertus(monkeypatch, _isolated_limits):
+    app.LLM_BUDGET.limit = 1
+    monkeypatch.setattr(app.llm, "KEY", "test-key")
+    modes = []
+
+    def fake_answer(idx, q, k, use_llm, rewrite):
+        modes.append((use_llm, rewrite))
+        if use_llm:
+            app.llm.on_call()
+            app.llm.on_call()  # the second request of the same question is over the budget
+        return {"sources": [], "answer_source": "extractive"}
+    monkeypatch.setattr(app.qa, "answer", fake_answer)
+    assert _ask(xff="203.0.113.9") == {"sources": [], "answer_source": "extractive", "apertus_limited": True}
+    assert modes == [(True, app.REWRITE), (False, "off")]
+
+
+def test_per_ip_limit_still_applies_without_budget(monkeypatch, _isolated_limits):
+    app.ASK_LIMITER.limit = 1
+    app.LLM_BUDGET.limit = 1
+    monkeypatch.setattr(app.llm, "KEY", "test-key")
+    app.LLM_BUDGET.consume()
+    assert _ask(xff="203.0.113.9")["apertus_limited"] is True
+    assert _ask(xff="203.0.113.9").status_code == 429
 
 
 def test_health_stays_open_when_limited(monkeypatch, _isolated_limits):
@@ -90,6 +117,7 @@ def test_health_stays_open_when_limited(monkeypatch, _isolated_limits):
     app.LLM_BUDGET.limit = 1
     monkeypatch.setattr(app.llm, "KEY", "test-key")
     app.LLM_BUDGET.consume()
+    assert isinstance(_ask(xff="203.0.113.10"), dict)
     assert _ask(xff="203.0.113.10").status_code == 429
     assert app.health()["ready"] is True
 

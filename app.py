@@ -166,21 +166,22 @@ def health():
 
 @app.post("/api/ask")
 async def ask(body: Ask, request: Request):
-    use_llm = llm.KEY not in ("", "none")  # no key -> extractive cited answer, no wasted retries
-    if use_llm:
-        allowed, retry_after = LLM_BUDGET.check()
-        if not allowed:
-            return _limited("Daily LLM call budget reached, try again after midnight UTC.", retry_after)
     allowed, retry_after = ASK_LIMITER.check(_client_ip(request))
     if not allowed:
         return _limited("Too many questions from this address, please wait and retry.", retry_after)
     if state["idx"] is None:
         raise HTTPException(503, state["error"] or "Index is still loading, try again in a minute.")
+    q = body.question.strip()
+    has_key = llm.KEY not in ("", "none")
+    use_llm = has_key and LLM_BUDGET.check()[0]  # no key or no budget left -> extractive cited answer
+    limited = has_key and not use_llm
     try:
-        out = await run_in_threadpool(qa.answer, state["idx"], body.question.strip(), 6, use_llm, REWRITE)
-    except LLMBudgetExceeded:
-        _, retry_after = LLM_BUDGET.check()
-        return _limited("Daily LLM call budget reached, try again after midnight UTC.", retry_after)
+        out = await run_in_threadpool(qa.answer, state["idx"], q, 6, use_llm, REWRITE)
+    except LLMBudgetExceeded:  # the budget ran out during this question: answer it again without Apertus
+        limited = True
+        out = await run_in_threadpool(qa.answer, state["idx"], q, 6, False, "off")
+    if limited:
+        out["apertus_limited"] = True
     for h in out["sources"]:  # coordinates for the map, from the record (database gazetteer)
         pl = next((p for p in (RECORDS.get(h["doc_id"]) or {}).get("places") or [] if p.get("lat")), None)
         h["geo"] = {"name": pl["name"], "lat": pl["lat"], "lon": pl["lon"]} if pl else None
