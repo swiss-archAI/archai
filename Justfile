@@ -22,9 +22,32 @@ port := env("PORT", "8791")
 default:
     @just --list
 
-# Create .venv and install the locked dependencies (every group).
+# Install the pinned toolchain (mise, then every tool mise.lock records) and .venv.
 setup:
+    #!/bin/sh
+    set -eu
+    MISE="$(sh scripts/mise-get.sh)"
+    "$MISE" install --locked
     uv sync --all-groups
+
+# Provide the mise binary version pinned in mise.toml (checksum-verified bootstrap).
+mise-get:
+    sh scripts/mise-get.sh
+
+# Regenerate mise.lock after changing a version in mise.toml.
+mise-lock:
+    #!/bin/sh
+    set -eu
+    MISE="$(sh scripts/mise-get.sh)"
+    "$MISE" lock
+
+# Show the deploy CLI installed from mise.lock.
+deploy-cli:
+    #!/bin/sh
+    set -eu
+    MISE="$(sh scripts/mise-get.sh)"
+    "$MISE" install --locked
+    "$MISE" exec -- ricochet --version
 
 # Web demo on http://127.0.0.1:{{port}} (reads .env if present).
 run:

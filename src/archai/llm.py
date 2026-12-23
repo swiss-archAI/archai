@@ -13,7 +13,7 @@ if _ENV.exists():  # secrets live outside the repo; real env vars win
 
 BASE = os.environ.get("APERTUS_BASE_URL", "http://127.0.0.1:8081/v1").rstrip("/")
 KEY = os.environ.get("APERTUS_API_KEY", "none")
-MODEL = os.environ.get("APERTUS_MODEL", "apertus-v1.5-8b-text-q4_k_m")
+MODEL = os.environ.get("APERTUS_MODEL", "apertus-v1-5-8b")
 TIMEOUT = float(os.environ.get("APERTUS_TIMEOUT", "600"))
 SYSTEM = "You are a careful Swiss archivist. Use only facts present in the input. Reply with JSON only."
 _fails = {"n": 0}

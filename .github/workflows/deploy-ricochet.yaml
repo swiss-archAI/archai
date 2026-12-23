@@ -1,0 +1,93 @@
+name: deploy-ricochet
+# Deploys the FastAPI web demo to a Ricochet server (staging item or production item, chosen by
+# the dispatcher). Deploy ships files only; [serve] and other settings edits additionally need the
+# explicit `ricochet app settings update` step, which is why it runs after every deploy.
+# Required repository secret placeholders (set values in GitHub, never commit them):
+#   RICOCHET_API_KEY  <ricochet-api-key>
+#   RICOCHET_SERVER   https://<instance>-<organization>.cloud.ricochet.rs
+permissions:
+  contents: read
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Which Ricochet item to deploy"
+        type: choice
+        options: [staging, prod]
+        default: staging
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install mise (pinned, checksum-verified)
+        run: |
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          sh scripts/mise-get.sh
+      - name: Install pinned ricochet CLI from mise.lock
+        run: |
+          mise trust mise.toml
+          mise install --locked
+      - name: Check deploy secrets
+        env:
+          RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
+          RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
+        run: |
+          if [ -z "$RICOCHET_API_KEY" ] || [ -z "$RICOCHET_SERVER" ]; then
+            echo "::error::Set GitHub repository secrets RICOCHET_API_KEY and RICOCHET_SERVER before dispatching this workflow."
+            exit 1
+          fi
+      - name: Authenticate
+        env:
+          RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
+          RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
+        run: mise exec -- ricochet login -k "$RICOCHET_API_KEY" -S "$RICOCHET_SERVER"
+      - name: Resolve content.id
+        env:
+          TARGET: ${{ inputs.target }}
+          RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
+          RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
+        run: |
+          if [ "$TARGET" = "staging" ]; then
+            CONFIG=_ricochet.staging.toml
+            SLUG=archai-demo-staging
+            NAME="ArchAI demo (staging)"
+          else
+            CONFIG=_ricochet.toml
+            SLUG=archai-demo
+            NAME="ArchAI demo"
+          fi
+          ITEMS="$(mise exec -- ricochet app list -F json)"
+          printf '%s' "$ITEMS" | python3 scripts/staging_id.py resolve "$CONFIG" "$SLUG" "$NAME"
+      - name: Point _ricochet.toml at the staging item
+        if: inputs.target == 'staging'
+        run: cp _ricochet.staging.toml _ricochet.toml  # CI checkout only; the committed production _ricochet.toml is untouched
+      - name: Deploy
+        env:
+          RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
+          RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
+        run: mise exec -- ricochet deploy . --follow
+      - name: Save content.id
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          if [ "$TARGET" = "staging" ]; then CONFIG=_ricochet.staging.toml; else CONFIG=_ricochet.toml; fi
+          RESULT="$(python3 scripts/staging_id.py save "$CONFIG" _ricochet.toml)"
+          case "$RESULT" in
+            created:*)
+              ID="${RESULT#created:}"
+              echo "::warning::${TARGET} item created; commit the updated ${CONFIG} from the uploaded artifact."
+              ;;
+            *) ID="$RESULT" ;;
+          esac
+          { echo "### ${TARGET} content.id"; echo "$ID"; echo "Commit ${CONFIG}."; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload content config
+        uses: actions/upload-artifact@v7
+        with:
+          name: ricochet-${{ inputs.target }}-toml
+          path: ${{ inputs.target == 'staging' && '_ricochet.staging.toml' || '_ricochet.toml' }}
+      - name: Apply settings changes
+        env:
+          RICOCHET_API_KEY: ${{ secrets.RICOCHET_API_KEY }}
+          RICOCHET_SERVER: ${{ secrets.RICOCHET_SERVER }}
+        run: mise exec -- ricochet app settings update -p _ricochet.toml -f

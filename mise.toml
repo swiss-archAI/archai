@@ -1,0 +1,31 @@
+#:schema https://mise.jdx.dev/schema/mise.json
+
+# Single source of truth for the tool binaries this repository's pipelines install.
+#
+# Python dependencies stay with uv (pyproject.toml + uv.lock); mise owns only the
+# deploy CLI and itself, so CI and a developer machine run the same binaries.
+# `mise.lock` records each tool's artifact URL and sha256 per platform, so
+# `mise install --locked` installs byte-identical binaries. After changing a
+# version here, run `just mise-lock` and commit both files.
+[settings]
+# GitHub Actions runners are glibc Linux; macos-arm64 is recorded for local locks.
+lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64"]
+
+[tools]
+# mise pins itself, because the pipelines have to pick a mise before mise exists in
+# the runner: `just mise-get` (scripts/mise-get.sh) greps this version out of this
+# file and verifies the download against the release's SHASUMS256.txt.
+"github:jdx/mise" = { version = "2026.12.3", version_prefix = "v" }
+
+# The ricochet deploy CLI. Its GitHub releases carry Linux builds only (macOS
+# builds are published to object storage), so the tool is marked linux-only:
+# `mise install` on a developer's Mac skips it instead of failing.
+[tools."github:ricochet-rs/cli"]
+version = "1.5.0"
+version_prefix = "v"
+rename_exe = "ricochet"
+os = ["linux"]
+
+[tools."github:ricochet-rs/cli".platforms]
+linux-x64 = { asset_pattern = "ricochet-*-linux-x86_64.tar.gz" }
+linux-arm64 = { asset_pattern = "ricochet-*-linux-aarch64.tar.gz" }
