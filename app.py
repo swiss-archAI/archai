@@ -92,6 +92,7 @@ class DailyBudget:
 
 ASK_RATE_LIMIT_PER_MIN = _env_int("ASK_RATE_LIMIT_PER_MIN", 15)  # 0 disables the per-IP limit
 LLM_DAILY_CALL_LIMIT = _env_int("LLM_DAILY_CALL_LIMIT", 500)  # 0 disables the daily LLM-call budget
+TRUSTED_PROXY_HOPS = _env_int("TRUSTED_PROXY_HOPS", 0)  # 0: socket peer; N: Nth X-Forwarded-For hop from the right
 ASK_LIMITER = SlidingWindowLimiter(ASK_RATE_LIMIT_PER_MIN)
 LLM_BUDGET = DailyBudget(LLM_DAILY_CALL_LIMIT)
 
@@ -107,8 +108,11 @@ llm.on_call = _record_llm_call  # count every HTTP request through the Apertus c
 
 
 def _client_ip(request):
-    forwarded = request.headers.get("x-forwarded-for", "").split(",", 1)[0].strip()
-    return forwarded or (request.client.host if request.client else "unknown")
+    peer = request.client.host if request.client else "unknown"
+    if TRUSTED_PROXY_HOPS <= 0:
+        return peer
+    hops = [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+    return hops[-TRUSTED_PROXY_HOPS] if len(hops) >= TRUSTED_PROXY_HOPS else peer
 
 
 def _limited(message, retry_after):

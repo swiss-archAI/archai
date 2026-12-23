@@ -335,6 +335,12 @@ def sim_answers(idx, use_llm=True):
             try:
                 out.append({"question": q, **qa.answer(idx, q, 6, use_llm, "dynamic")})
             except Exception as e:  # one failed example never blocks the others
+                if use_llm:  # budget or model failure: answer extractively, never cache a transient error
+                    try:
+                        out.append({"question": q, **qa.answer(idx, q, 6, False, "off")})
+                        continue
+                    except Exception:
+                        pass
                 out.append({"question": q, "error": str(e)})
         _SIM["answers"] = out
         _SIM["running"] = False
