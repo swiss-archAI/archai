@@ -114,3 +114,9 @@ def test_sim_answers_use_extractive_fallback_on_budget_failure(monkeypatch):
         time.sleep(0.01)
     assert all("error" not in a for a in site._SIM["answers"])
     assert calls.count(False) == len(site.SIM_QS)
+
+
+def test_site_shows_429_detail_and_retry_before_fallback():
+    html = (Path(app.ROOT) / "static/site/index.html").read_text(encoding="utf-8")
+    assert "res.status === 429" in html and "body.retry_after" in html and "Retry after" in html
+    assert html.index("item.kind === 'rate limited'") < html.index("if (!item) try")
