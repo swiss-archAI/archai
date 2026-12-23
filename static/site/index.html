@@ -1449,9 +1449,9 @@ const localSim = text => {
 };
 const limitSim = (text, msg) => ({
   custom: true, live: true, q: text, lang: detectLang(text), vk: 'no', kind: 'rate limited',
-  rw: 'Request limited before retrieval or Apertus work.', route: [], pool: '', pass: [], links: [],
+  rw: 'Request stopped by a limit.', route: [], pool: '', pass: [], links: [],
   full: { question: text, answer: msg, answer_source: 'rate_limited', number_check: {}, confidence: null, sources: [] },
-  ans: msg, checks: [['!', 'limit reached; no retrieval or model call ran', 1]],
+  ans: msg, checks: [['!', 'request stopped; limit reached', 1]],
   source: 'HTTP 429 · rate limited', verdict: 'Rate limited', conf: null,
 });
 const WC = { apertus: C.gold, code: C.green, critic: '#c98a6a', validator: C.red, data: C.ink };
