@@ -5,6 +5,8 @@ description: "How the demo is served and deployed: HTTP API, startup index, loca
 
 - API: [Web API](/reference/api/) (also interactive at `/docs`).
 - Endpoints: `/api/ask`, `/api/record/{id}`, `/api/metrics`, `/api/places`, `/api/game/round`, `/api/health`.
+- Public limits: `POST /api/ask` is limited per client IP (`ASK_RATE_LIMIT_PER_MIN`, default 15 requests/minute, client IP taken from the first `X-Forwarded-For` hop). A global daily budget (`LLM_DAILY_CALL_LIMIT`, default 500 Apertus HTTP calls/day, applied only when `APERTUS_API_KEY` is set) stops new questions once exhausted. Both return HTTP `429` JSON with `Retry-After`; `/api/health`, `/api/site`, `/api/metrics`, `/api/records`, `/api/stats` and static routes are not limited.
+- Counts live in process memory: they are per running instance and reset on restart. With `[serve] max_instances = 3`, the effective cluster limit can be up to three times the configured per-instance limits; set `max_instances = 1` or divide the limits for a shared cap.
 - The search index is built once at startup in a background thread (10–25 s, ~1.5 GB RAM).
 - Pages: `/site` (presentation site; examples come from `/api/site`; `/` redirects there), `/docs` (OpenAPI).
 - Facsimiles are linked on stapferenquete.ch, never copied.
@@ -79,8 +81,11 @@ ricochet app env-vars set -p _ricochet.toml APERTUS_BASE_URL=https://gateway.kee
 ricochet app env-vars set -p _ricochet.toml APERTUS_MODEL=apertus-v1-5-8b
 ```
 Without `APERTUS_API_KEY`, the app still serves, extractively and cited (`/api/health` then reports `"apertus_configured": false`).
-The production item uses `access_type = "external"` and `/api/ask` has no rate limit or quota.
-Keep `APERTUS_API_KEY` unset on production until a limit or access restriction exists.
+The production item uses `access_type = "external"`; its public `/api/ask` is protected by the in-process per-IP and daily LLM-call limits above.
+Set or tune the limits with Ricochet env vars, for example `ricochet app env-vars set -p _ricochet.toml ASK_RATE_LIMIT_PER_MIN=15` and `ricochet app env-vars set -p _ricochet.toml LLM_DAILY_CALL_LIMIT=500`.
+Behind a proxy such as Azure App Service, confirm the proxy overwrites or appends the real client address in `X-Forwarded-For`; the first hop is the rate-limit key.
+The limits are per instance: with `[serve] max_instances = 3` each replica keeps its own counters, so lower the configured limits or run one instance for a strict global cap.
+Keep `APERTUS_API_KEY` in the deployment's environment variables only and never in the repository or an image.
 
 **First deploy (staging and production):** the first deploy of an item without a `content.id` creates it and writes the ID into the local `_ricochet.toml`.
 The workflow checkout is ephemeral, so commit the generated ID back.
