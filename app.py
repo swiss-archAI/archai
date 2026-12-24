@@ -1,7 +1,8 @@
 """Web demo for ArchAI: cited Q&A over the Stapfer-Enquête 1799 and the Federal Consultations 1960-1991.
 
 The qa.Index is built once, in a background thread at startup (1-2 min), so the page is reachable while it warms up."""
-import json, os, random, re, sys, threading, time
+import json, math, os, random, re, sys, threading, time
+from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -14,9 +15,9 @@ if __name__ == "__main__" and (ROOT / ".env").exists():  # `uv run app.py` reads
         if sep and k.strip() and not k.lstrip().startswith("#"):
             os.environ.setdefault(k.strip(), v.strip())
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from archai import qa, llm, stats
@@ -26,6 +27,96 @@ REWRITE = os.environ.get("QA_REWRITE", "dynamic")  # dynamic | apertus | gaps | 
 state = {"idx": None, "error": None, "seconds": None}
 RECORDS = {}
 PLACES = []  # one point per geocoded Stapfer sheet, for the map
+
+
+def _env_int(name, default):
+    try: return max(0, int(os.environ.get(name, default)))
+    except (TypeError, ValueError): return default
+
+
+class SlidingWindowLimiter:
+    """Bounded, dependency-free in-process sliding-window limiter (one dict key per client IP)."""
+
+    def __init__(self, limit, window_seconds=60.0, max_keys=4096, now=time.time):
+        self.limit, self.window, self.max_keys, self.now = limit, float(window_seconds), max_keys, now
+        self._hits, self._lock = {}, threading.Lock()
+
+    def check(self, key):
+        if self.limit <= 0:
+            return True, 0
+        now = self.now(); cutoff = now - self.window
+        with self._lock:
+            if len(self._hits) >= self.max_keys and key not in self._hits:
+                for k in [k for k, q in self._hits.items() if not q or q[-1] <= cutoff]:
+                    del self._hits[k]
+                while len(self._hits) >= self.max_keys:
+                    self._hits.pop(next(iter(self._hits)))
+            q = self._hits.setdefault(key, deque())
+            while q and q[0] <= cutoff:
+                q.popleft()
+            if len(q) >= self.limit:
+                return False, max(1, math.ceil(q[0] + self.window - now))
+            q.append(now)
+            return True, 0
+
+
+class DailyBudget:
+    """In-process UTC-day call budget, reset at midnight UTC; the web app counts Apertus HTTP calls against it."""
+
+    def __init__(self, limit, now=time.time):
+        self.limit, self.now, self._day, self._count = limit, now, None, 0
+        self._lock = threading.Lock()
+
+    def _roll(self):
+        day = int(self.now() // 86400)
+        if day != self._day:
+            self._day, self._count = day, 0
+
+    def check(self):
+        if self.limit <= 0:
+            return True, 0
+        with self._lock:
+            self._roll()
+            if self._count < self.limit:
+                return True, 0
+            return False, max(1, math.ceil((self._day + 1) * 86400 - self.now()))
+
+    def consume(self):
+        if self.limit <= 0: return True
+        with self._lock:
+            self._roll()
+            if self._count >= self.limit: return False
+            self._count += 1
+            return True
+
+
+ASK_RATE_LIMIT_PER_MIN = _env_int("ASK_RATE_LIMIT_PER_MIN", 15)  # 0 disables the per-IP limit
+LLM_DAILY_CALL_LIMIT = _env_int("LLM_DAILY_CALL_LIMIT", 500)  # 0 disables the daily LLM-call budget
+TRUSTED_PROXY_HOPS = _env_int("TRUSTED_PROXY_HOPS", 0)  # 0: socket peer; N: Nth X-Forwarded-For hop from the right
+ASK_LIMITER = SlidingWindowLimiter(ASK_RATE_LIMIT_PER_MIN)
+LLM_BUDGET = DailyBudget(LLM_DAILY_CALL_LIMIT)
+
+
+class LLMBudgetExceeded(RuntimeError): pass
+
+
+def _record_llm_call():
+    if not LLM_BUDGET.consume(): raise LLMBudgetExceeded("daily LLM call budget reached")
+
+
+llm.on_call = _record_llm_call  # count every HTTP request through the Apertus client
+
+
+def _client_ip(request):
+    peer = request.client.host if request.client else "unknown"
+    if TRUSTED_PROXY_HOPS <= 0:
+        return peer
+    hops = [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+    return hops[-TRUSTED_PROXY_HOPS] if len(hops) >= TRUSTED_PROXY_HOPS else peer
+
+
+def _limited(message, retry_after):
+    return JSONResponse(status_code=429, content={"detail": message, "retry_after": retry_after}, headers={"Retry-After": str(retry_after)})
 
 
 def _load():
@@ -74,11 +165,23 @@ def health():
 
 
 @app.post("/api/ask")
-async def ask(body: Ask):
+async def ask(body: Ask, request: Request):
+    allowed, retry_after = ASK_LIMITER.check(_client_ip(request))
+    if not allowed:
+        return _limited("Too many questions from this address, please wait and retry.", retry_after)
     if state["idx"] is None:
         raise HTTPException(503, state["error"] or "Index is still loading, try again in a minute.")
-    use_llm = llm.KEY not in ("", "none")  # no key -> extractive cited answer, no wasted retries
-    out = await run_in_threadpool(qa.answer, state["idx"], body.question.strip(), 6, use_llm, REWRITE)
+    q = body.question.strip()
+    has_key = llm.KEY not in ("", "none")
+    use_llm = has_key and LLM_BUDGET.check()[0]  # no key or no budget left -> extractive cited answer
+    limited = has_key and not use_llm
+    try:
+        out = await run_in_threadpool(qa.answer, state["idx"], q, 6, use_llm, REWRITE)
+    except LLMBudgetExceeded:  # the budget ran out during this question: answer it again without Apertus
+        limited = True
+        out = await run_in_threadpool(qa.answer, state["idx"], q, 6, False, "off")
+    if limited:
+        out["apertus_limited"] = True
     for h in out["sources"]:  # coordinates for the map, from the record (database gazetteer)
         pl = next((p for p in (RECORDS.get(h["doc_id"]) or {}).get("places") or [] if p.get("lat")), None)
         h["geo"] = {"name": pl["name"], "lat": pl["lat"], "lon": pl["lon"]} if pl else None

@@ -18,6 +18,7 @@ TIMEOUT = float(os.environ.get("APERTUS_TIMEOUT", "600"))
 SYSTEM = "You are a careful Swiss archivist. Use only facts present in the input. Reply with JSON only."
 _fails = {"n": 0}
 MAX_CONSECUTIVE_FAILS = 3
+on_call = None  # optional hook before each endpoint request; may raise to block the call (web app daily budget)
 
 
 def available(timeout=5):
@@ -74,6 +75,8 @@ def check_schema(obj, schema):
 
 
 def _post(body):
+    if on_call is not None:
+        on_call()
     req = urllib.request.Request(BASE + "/chat/completions", json.dumps(body).encode(),
                                  {"Content-Type": "application/json", "Authorization": f"Bearer {KEY}"})
     with urllib.request.urlopen(req, timeout=TIMEOUT) as r:

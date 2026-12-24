@@ -1427,7 +1427,9 @@ const liveSim = (o, text) => {
   let ans = String(o.answer || '');
   if (src === 'aggregate') {  // the phrased summary and the code-written result line; the full audit is in the API reply
     const first = ans.split('\n\n')[0], res = (ans.match(/^(?:Result|Ergebnis|Résultat)[^\n]*/m) || [''])[0];
-    ans = (/^(Computed|Berechnet|Calculé)/.test(first) ? '' : first + ' ') + res;
+    // only narrow to that result line when there is one: a computed answer without the heading (render_pupil_totals:
+    // "Berechnet …", the per-school lines and "Summe … = 81.") carries its totals in the answer text itself
+    if (res) ans = (/^(Computed|Berechnet|Calculé)/.test(first) ? '' : first + ' ') + res;
   }
   ans = ans.replace(/\s*\n+\s*/g, ' ').trim();
   if (ans.length > 600) ans = ans.slice(0, 597) + '…';
@@ -1437,7 +1439,7 @@ const liveSim = (o, text) => {
   if (!no) checks.push(['✓', (o.cited || []).length + ' citations resolve to sources', 1]);
   if (no) checks.push(['✓', 'declined instead of guessing', 1]);
   const conf = o.confidence && o.confidence.percent != null ? o.confidence.percent / 100 : null;
-  return { custom: true, live: true, q: text, lang: detectLang(text), vk: no ? 'no' : 'ok', kind: LIVE_KIND[src] || src,
+  return { custom: true, live: true, q: text, lang: detectLang(text), vk: no ? 'no' : 'ok', kind: (o.apertus_limited ? 'daily Apertus limit reached · ' : '') + (LIVE_KIND[src] || src),
     rw: JSON.stringify(rw, null, 1), route,
     pool: src === 'aggregate' ? srcs.length + ' records cited' : r.filtered_pool ? 'top ' + srcs.length + ' of ' + r.filtered_pool + ' passages' : 'top ' + srcs.length + ' passages',
     pass, links, full, ans, checks: checks.slice(0, 4), source: 'answer_source: ' + src, verdict: LIVE_VERDICT[src] || src, conf };
@@ -1447,6 +1449,13 @@ const localSim = text => {
   const pick = /fischenthal|verdien|lohn|earn|salary|gages|wage/.test(t) ? 0 : /wie viele|how many|combien|total|bern/.test(t) ? 1 : /moudon|livre|book|buch/.test(t) ? 2 : /nucl|atom|kern|consult|vernehml/.test(t) ? 3 : 4;
   return { ...SIM[pick], q: text, custom: true };
 };
+const limitSim = (text, msg) => ({
+  custom: true, live: true, q: text, lang: detectLang(text), vk: 'no', kind: 'rate limited',
+  rw: 'Request stopped by a limit.', route: [], pool: '', pass: [], links: [],
+  full: { question: text, answer: msg, answer_source: 'rate_limited', number_check: {}, confidence: null, sources: [] },
+  ans: msg, checks: [['!', 'request stopped; limit reached', 1]],
+  source: 'HTTP 429 · rate limited', verdict: 'Rate limited', conf: null,
+});
 const WC = { apertus: C.gold, code: C.green, critic: '#c98a6a', validator: C.red, data: C.ink };
 const RA = 220, RB = 450, TY = i => 70 + i * 75;
 const TOOLN = ['normalize_dates','extract_quantities','place: Fischenthal','place: Wald','parse_signature'];
@@ -1812,7 +1821,7 @@ class Component extends DCLogic {
       this.addXp(30);
       if (L.DE && L.FR && L.EN) this.award('polyglot', 250, 'Polyglot', 'Asked in DE, FR and EN');
       if (q.vk === 'no') this.award('gate', 150, 'Gatekeeper', 'Off-topic questions are declined');
-      if (q.kind.startsWith('aggregate')) this.award('count', 150, 'Bean Counter', 'Code did the sum, not the model');
+      if (q.kind.includes('aggregate')) this.award('count', 150, 'Bean Counter', 'Code did the sum, not the model');
     }
   }
   award(key, xp, title, sub) {
@@ -1984,8 +1993,16 @@ class Component extends DCLogic {
     const lang = detectLang(text);
     try {
       const res = await fetch('../api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: text }) });
-      if (res.ok) item = liveSim(await res.json(), text);
+      if (res.status === 429) {
+        const body = await res.json().catch(() => ({}));
+        const retry = body.retry_after ?? res.headers.get('Retry-After');
+        item = limitSim(text, (body.detail || 'Rate limit reached.') + (retry ? ' Retry after ' + retry + ' s.' : ''));
+      } else if (res.ok) item = liveSim(await res.json(), text);
     } catch (e) { item = null; }
+    if (item && item.kind === 'rate limited') {
+      this.setState(s => ({ custom: [...s.custom, item], simQ: SIM.length + s.custom.length, simT: 0, simBusy: false, pending: null }));
+      return;
+    }
     if (!item) try {
       if (window.claude && window.claude.complete) {
         const raw = await window.claude.complete({ system: SYS_PROMPT, max_tokens: 1000, messages: [{ role: 'user', content: 'Question language: ' + lang + '. Write "ans", the checks and the route values ONLY in ' + LANG_NAME[lang] + ' (quoted passages may stay in their original language). Set "lang" to "' + lang + '". Question: ' + text }] });
@@ -2198,7 +2215,7 @@ class Component extends DCLogic {
       confLabel: done ? (decl ? 'not answered' : q.conf == null ? 'computed · numbers checked' : `confidence ${Math.round(q.conf * 100)}%`) : 'checking' };
     const verdictCol = decl ? C.red : C.green;
     const confW = done ? pct(decl || q.conf == null ? 1 : q.conf) : '0';
-    const kindCol = k => k === 'unanswerable' ? C.red : k.startsWith('aggregate') ? C.gold : C.green;
+    const kindCol = k => k.startsWith('daily Apertus limit') ? C.gold : k === 'unanswerable' || k === 'rate limited' ? C.red : k.startsWith('aggregate') ? C.gold : C.green;
     const simQs = ALLQ.map((x, i) => ({ lang: x.lang, kind: (x.custom ? 'yours · ' : '') + x.kind, q: x.q, kindCol: kindCol(x.kind),
       pick: () => x.custom ? this.setState({ simQ: i, simT: 0 }) : this.chatSend(x.q), bd: i === s.simQ ? C.red : C.line, bg: i === s.simQ ? '#1b1813' : 'transparent' }));
 
@@ -2486,7 +2503,7 @@ class Component extends DCLogic {
       particles, heroWords, marquee, marqX: '-' + ((t * 0.06) % 50).toFixed(3) + '%',
       orbT: `translate3d(${((0.3 + M.x * 0.4 + Math.sin(t / 50) * 0.06) * window.innerWidth - 310).toFixed(0)}px,${((0.3 + M.y * 0.3 + Math.cos(t / 60) * 0.06) * 720 - 310).toFixed(0)}px,0)`,
       railH: (runIdx / 9 * 100).toFixed(2) + '%', railHs: (runIdx / 9).toFixed(4), railOp: pt >= 0 && pt < PIPE_END ? 1 : 0,
-      stampTxt: decl ? 'Declined' : q.kind.startsWith('aggregate') ? 'Computed ∑' : 'Verified', stampCol: decl ? C.red : C.green,
+      stampTxt: q.kind === 'rate limited' ? 'Rate limited' : decl ? 'Declined' : q.kind.includes('aggregate') ? 'Computed ∑' : 'Verified', stampCol: decl ? C.red : C.green,
       stampOp: sp.toFixed(3), stampSc: (2.4 - 1.4 * sp).toFixed(3),
       sweepY: st2 < 140 ? ((st2 % 40) / 40 * 110 - 10).toFixed(1) + '%' : '-200%',
       tabs, tabProgress: ((s.tab + 1) / TABS.length).toFixed(4), enterOp: enter, enterY: ((1 - enter) * 14).toFixed(1) + 'px', pulse,
