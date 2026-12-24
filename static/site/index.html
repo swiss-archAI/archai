@@ -1427,7 +1427,9 @@ const liveSim = (o, text) => {
   let ans = String(o.answer || '');
   if (src === 'aggregate') {  // the phrased summary and the code-written result line; the full audit is in the API reply
     const first = ans.split('\n\n')[0], res = (ans.match(/^(?:Result|Ergebnis|Résultat)[^\n]*/m) || [''])[0];
-    ans = (/^(Computed|Berechnet|Calculé)/.test(first) ? '' : first + ' ') + res;
+    // only narrow to that result line when there is one: a computed answer without the heading (render_pupil_totals:
+    // "Berechnet …", the per-school lines and "Summe … = 81.") carries its totals in the answer text itself
+    if (res) ans = (/^(Computed|Berechnet|Calculé)/.test(first) ? '' : first + ' ') + res;
   }
   ans = ans.replace(/\s*\n+\s*/g, ' ').trim();
   if (ans.length > 600) ans = ans.slice(0, 597) + '…';

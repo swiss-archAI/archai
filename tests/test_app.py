@@ -1,5 +1,5 @@
 """Web app routing and public rate limits: / redirects to /site/, /api/ask is limited per IP and by daily LLM calls."""
-import asyncio, json
+import asyncio, json, shutil, subprocess
 from pathlib import Path
 
 import pytest
@@ -148,3 +148,90 @@ def test_site_shows_429_detail_and_retry_before_fallback():
     html = (Path(app.ROOT) / "static/site/index.html").read_text(encoding="utf-8")
     assert "res.status === 429" in html and "body.retry_after" in html and "Retry after" in html
     assert html.index("item.kind === 'rate limited'") < html.index("if (!item) try")
+
+
+# The site's live answer path is JavaScript in static/site/index.html; these run that script itself (node), so the
+# live reply the page shows is tested as behaviour rather than as source text.
+_NODE_HARNESS = r"""
+const fs = require('fs');
+const html = fs.readFileSync(process.argv[2], 'utf8');
+const script = html.match(/<script type="text\/x-dc" data-dc-script>\n([\s\S]*?)\n<\/script>/)[1];
+const payload = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+class DCLogic {}
+const stub = { addEventListener(){}, removeEventListener(){}, scrollTo(){}, querySelectorAll: () => [], innerWidth: 1200,
+  innerHeight: 800, matchMedia: () => ({ matches: false }), location: { host: 'localhost' },
+  body: { appendChild(){} }, documentElement: { style: {} }, createElement: () => ({ style: {}, appendChild(){} }) };
+const sandbox = { DCLogic, window: stub, document: stub, navigator: { userAgent: 'node' }, performance: { now: () => 0 },
+  requestAnimationFrame: () => 0, cancelAnimationFrame(){}, setTimeout, clearTimeout, setInterval(){}, clearInterval(){},
+  console, fetch: async () => ({ status: 200, ok: true, headers: { get: () => null }, json: async () => payload }) };
+const keys = Object.keys(sandbox);
+const mod = new Function(...keys, script + '\n;return { Component, liveSim };')(...keys.map(k => sandbox[k]));
+const [mode, question] = [process.argv[4], process.argv[5]];
+if (mode === 'liveSim') process.stdout.write(JSON.stringify(mod.liveSim(payload, question)));
+else {  // the page's own chatSend: one POST /api/ask, then whatever answer the visitor is shown
+  const seen = { custom: [], chatText: question, simBusy: false };
+  const comp = { state: seen, setState(p) { Object.assign(this.state, typeof p === 'function' ? p(this.state) : p); } };
+  mod.Component.prototype.chatSend.call(comp, question)
+    .then(() => process.stdout.write(JSON.stringify(seen.custom[seen.custom.length - 1])));
+}
+"""
+
+
+def _site_answer(tmp_path, mode, payload, question):
+    """Runs the site's own live-answer JavaScript (static/site/index.html) on a payload and returns its result."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed; the site's live answer path cannot be executed here")
+    harness = tmp_path / "site_harness.js"
+    harness.write_text(_NODE_HARNESS, encoding="utf-8")
+    data = tmp_path / "payload.json"
+    data.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    run = subprocess.run([node, str(harness), str(Path(app.ROOT) / "static/site/index.html"), str(data), mode, question],
+                         capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, run.stderr
+    return json.loads(run.stdout)
+
+
+def _pupil_payload(text, question):
+    return {"question": question, "answer": text, "answer_source": "aggregate", "cited": [1, 2],
+            "number_check": {"ok": True, "failures": []},
+            "sources": [{"cite": "BAR B0 1000/1483, Nr. 1", "text": "Mädchen 47", "score": 0.9, "url": "u", "doc_id": "d1"}]}
+
+
+def test_live_pupil_totals_answer_is_shown_instead_of_a_canned_one(tmp_path):
+    """A daily-budget answer without Apertus is a code-computed total (render_pupil_totals): no "Result" heading, so
+    the site must keep the returned text and its computed sum line, and must not swap in a demo answer."""
+    from archai.qa import aggregate_pupils, render_pupil_totals
+    hits = [{"id": f"stapfer:antwort:{n}", "doc_id": f"stapfer:transkription:{n}", "kind": "stapfer", "qno": "III.12",
+             "text": f"Bern, Testquartier (Lehrer: Test) 1799. Frage III.12 (Schulkinder.): Mädchen {v}.",
+             "cite": f"BAR B0 1000/1483, Nr. {n}, S. 1", "page": 1, "url": "u", "facsimile": None, "score": 0.5}
+            for n, v in ((1, 47), (2, 60))]
+    q = "Wie viele Schülerinnen gab es total in Bern?"
+    text = render_pupil_totals(aggregate_pupils(hits, q), q)
+    assert text.startswith("Berechnet") and "Ergebnis" not in text and "107" in text  # the agreement case: 47 + 60
+    payload = _pupil_payload(text, q)
+
+    shown = _site_answer(tmp_path, "liveSim", payload, q)
+    assert shown["live"] is True and shown["ans"], "the computed answer was reduced to an empty string"
+    assert "107" in shown["ans"] and "Summe" in shown["ans"]
+
+    chat = _site_answer(tmp_path, "chatSend", payload, q)
+    assert chat["live"] is True and "demo stand-in" not in chat["kind"], "the live reply was replaced by a stand-in"
+    assert "107" in chat["ans"] and "Summe" in chat["ans"]
+    assert "Summe der oben aufgeführten eindeutigen Angaben: 47 + 60 = 107" in chat["full"]["answer"]
+
+
+def test_live_aggregate_answer_with_result_heading_still_narrows_to_the_result(tmp_path):
+    """The dataq engine writes "Result: …": that heading still selects the code-written result line, as before."""
+    q = "How many schools were there in Lausanne in 1799?"
+    text = ("Computed from the cited records, not stated in any single source.\nPlan: schools · places: lausanne · count\n\n"
+            "- Lausanne, Place de la Palud [1]\n\nResult: 11 schools\n\nSources audited.")
+    shown = _site_answer(tmp_path, "liveSim", _pupil_payload(text, q), q)
+    assert shown["ans"] == "Result: 11 schools"  # the boilerplate header is dropped, the result line kept
+
+
+def test_reply_with_no_answer_text_still_falls_back_to_a_stand_in(tmp_path):
+    """A reply that carries no answer text at all cannot be shown, so the demo fallback still covers it."""
+    q = "Wie viele Schülerinnen gab es total in Bern?"
+    chat = _site_answer(tmp_path, "chatSend", {"answer": "", "answer_source": "aggregate"}, q)
+    assert chat["ans"] and "demo stand-in" in chat["kind"], "a reply with no answer must still fall back"
