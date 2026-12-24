@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import qa
+from . import llm, qa
 from .qa import OUT
 
 SEED = 1799
@@ -337,7 +337,8 @@ def sim_answers(idx, use_llm=True):
             except Exception as e:  # one failed example never blocks the others
                 if use_llm:  # budget or model failure: answer extractively, never cache a transient error
                     try:
-                        out.append({"question": q, **qa.answer(idx, q, 6, False, "off")})
+                        o = qa.answer(idx, q, 6, False, "off")
+                        out.append({"question": q, **(qa.mark_limited(o, e) if isinstance(e, llm.CallBlocked) else o)})
                         continue
                     except Exception:
                         pass

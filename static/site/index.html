@@ -1498,7 +1498,7 @@ const apertusUse = q => {
   if (!a) return off('This server does not report its Apertus requests.', '○ Apertus use unknown');
   const models = a.models.map(m => ({ name: m.model, n: m.requests, unit: (m.requests === 1 ? 'query' : 'queries') + (m.failed ? ' · ' + m.failed + ' failed' : '') }));
   const ok = a.models.some(m => m.requests > m.failed);
-  if (q.limited) return { ...off('Daily Apertus limit reached: ' + (src === 'aggregate' ? 'computed by code instead.' : 'quoted passages instead.')), models };
+  if (q.limited) return { ...off('Daily Apertus limit reached: ' + (src === 'aggregate' ? 'computed by code instead.' : src === 'extractive' ? 'quoted passages instead.' : 'answered by rules and search only.')), models };
   if (!a.enabled) return off('No Apertus key on this server: ' + (src === 'aggregate' ? 'code computed this from the cited records.' : src === 'extractive' ? 'these are the best matching passages, quoted.' : 'rules and search only.') + ' 0 queries.');
   if (!models.length) return off(src === 'invalid_input' ? 'Nothing to ask: the question holds no word. 0 queries.' : 'Apertus was not reached: 0 queries sent.');
   if (!ok) return { ...off('Apertus did not reply.'), models };

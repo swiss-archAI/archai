@@ -19,7 +19,12 @@ TIMEOUT = float(os.environ.get("APERTUS_TIMEOUT", "600"))
 SYSTEM = "You are a careful Swiss archivist. Use only facts present in the input. Reply with JSON only."
 _fails = {"n": 0}
 MAX_CONSECUTIVE_FAILS = 3
-on_call = None  # optional hook before each endpoint request; may raise to block the call (web app daily budget)
+on_call = None  # optional hook before each endpoint request; may raise CallBlocked to stop it (web app daily budget)
+
+
+class CallBlocked(RuntimeError):
+    """Raised by on_call. qa.answer adds the requests the question had already sent as `requests`."""
+    requests = ()
 
 
 def available(timeout=5):

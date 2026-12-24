@@ -97,7 +97,7 @@ ASK_LIMITER = SlidingWindowLimiter(ASK_RATE_LIMIT_PER_MIN)
 LLM_BUDGET = DailyBudget(LLM_DAILY_CALL_LIMIT)
 
 
-class LLMBudgetExceeded(RuntimeError): pass
+class LLMBudgetExceeded(llm.CallBlocked): pass
 
 
 def _record_llm_call():
@@ -174,14 +174,12 @@ async def ask(body: Ask, request: Request):
     q = body.question.strip()
     has_key = llm.KEY not in ("", "none")
     use_llm = has_key and LLM_BUDGET.check()[0]  # no key or no budget left -> extractive cited answer
-    limited = has_key and not use_llm
     try:
         out = await run_in_threadpool(qa.answer, state["idx"], q, 6, use_llm, REWRITE)
-    except LLMBudgetExceeded:  # the budget ran out during this question: answer it again without Apertus
-        limited = True
-        out = await run_in_threadpool(qa.answer, state["idx"], q, 6, False, "off")
-    if limited:
-        out["apertus_limited"] = True
+        if has_key and not use_llm:
+            qa.mark_limited(out)
+    except LLMBudgetExceeded as e:  # the budget ran out during this question: answer it again without Apertus
+        out = qa.mark_limited(await run_in_threadpool(qa.answer, state["idx"], q, 6, False, "off"), e)
     for h in out["sources"]:  # coordinates for the map, from the record (database gazetteer)
         pl = next((p for p in (RECORDS.get(h["doc_id"]) or {}).get("places") or [] if p.get("lat")), None)
         h["geo"] = {"name": pl["name"], "lat": pl["lat"], "lon": pl["lon"]} if pl else None

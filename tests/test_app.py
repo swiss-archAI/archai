@@ -20,6 +20,9 @@ def test_site_mount_serves_page_and_runtime():
     assert 'src="./support.js"' in (root / "index.html").read_text(encoding="utf-8")
 
 
+QA_ANSWER = app.qa.answer  # the real one: the fixture below replaces it
+
+
 @pytest.fixture(autouse=True)
 def _isolated_limits(monkeypatch):
     clock = {"t": 1_700_000_000.0}
@@ -101,6 +104,44 @@ def test_budget_running_out_mid_question_answers_without_apertus(monkeypatch, _i
     monkeypatch.setattr(app.qa, "answer", fake_answer)
     assert _ask(xff="203.0.113.9") == {"sources": [], "answer_source": "extractive", "apertus_limited": True}
     assert modes == [(True, app.REWRITE), (False, "off")]
+
+
+class _OneSheet:
+    def search(self, q, k, rewrite):
+        return [{"id": "a", "doc_id": "d", "kind": "stapfer", "qno": "III.11", "text": "Alt 40 Jahre.", "cite": "c", "url": "u"}], {"intents": ["teacher"], "places": []}
+
+
+def _one_request_then_blocked(monkeypatch):
+    def down(_body):
+        raise OSError("down")
+    app.LLM_BUDGET.limit = 1  # the first request is sent and fails, its retry is over the budget
+    monkeypatch.setattr(app.llm, "KEY", "test-key")
+    monkeypatch.setattr(app.llm, "_fails", {"n": 0})
+    monkeypatch.setattr(app.llm, "_send", down)
+    monkeypatch.setattr(app.llm.time, "sleep", lambda s: None)
+    monkeypatch.setattr(app.qa, "answer", QA_ANSWER)
+    return {"enabled": False, "models": [{"model": app.llm.MODEL, "requests": 1, "failed": 1}]}
+
+
+def test_requests_sent_before_the_budget_ran_out_are_reported(monkeypatch, _isolated_limits):
+    usage = _one_request_then_blocked(monkeypatch)
+    monkeypatch.setitem(app.state, "idx", _OneSheet())
+    out = _ask(xff="203.0.113.9")
+    assert out["answer_source"] == "extractive" and out["apertus_limited"] is True and out["apertus"] == usage
+
+
+def test_example_answers_say_when_the_budget_is_used_up(monkeypatch, _isolated_limits):
+    from archai import site
+
+    class Now:  # run the background job inline
+        def __init__(self, target, **_k): self.start = target
+    usage = _one_request_then_blocked(monkeypatch)
+    monkeypatch.setattr(site, "_SIM", {"answers": None, "running": False})
+    monkeypatch.setattr(site, "SIM_QS", ["Wie alt war der Lehrer in Hörndli?"])
+    monkeypatch.setattr(site.threading, "Thread", Now)
+    site.sim_answers(_OneSheet())
+    [o] = site._SIM["answers"]
+    assert o["apertus_limited"] is True and o["apertus"] == usage
 
 
 def test_per_ip_limit_still_applies_without_budget(monkeypatch, _isolated_limits):

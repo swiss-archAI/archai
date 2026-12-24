@@ -8,6 +8,10 @@ This file is the project's committed home for project-intrinsic agent knowledge:
 
 - Run the tests the way the Justfile and CI do: `just test` (= `uv run --all-groups python -m pytest -q tests`; `pythonpath = ["src"]` in `pyproject.toml` replaces the old `PYTHONPATH=src`). CI (`.github/workflows/tests.yml`) additionally boots `app.py` and greps the JSON of `/api/ask` for a citation signature, so a change that drops `sources[]` breaks it even when the tests pass.
 - Dependencies and tasks are `uv` + `just`: `pyproject.toml` (with the committed `uv.lock`) is the single source of dependency truth and `Justfile` the only runner — there is no `Makefile` and no `requirements*.txt`. `just setup` builds `.venv` from the lock with Python 3.12 (the runtime the Dockerfile and CI use); the recipes run through `uv run --all-groups` and export `PYTHONPATH=src`, because the project is not installed as a package.
+- Never run a bare `uv run` / `uv sync` here: use a `just` recipe, or call `.venv/bin/python` directly (with `PYTHONPATH=src`)
+  for anything without one, such as part of the test suite. The Justfile sets `UV_PYTHON=3.12`; bare `uv` follows
+  `.python-version` instead, and when that names another version it deletes and rebuilds `.venv` without asking.
+  `just setup` restores it.
 - Everything in `src/archai` reads `data/out/` relative to the *working directory*: run from the repository root (`app.py` `chdir`s to its own root itself).
 - `data/out/` is committed but *generated* from the 3.6 GB raw dumps that are not in the repository. Changing a pipeline stage (`ingest`, `stapfer_clean`, `enrich`, `tools`) leaves the committed outputs stale; regenerating them needs the raw data (README, "Rebuild from the raw data"). Do not hand-edit `data/out/`.
 - Lint with `ruff check .` (config lives in `pyproject.toml`, alongside the uv dependency, dependency-group and pytest settings). `just check` is ruff plus the whole test suite, which is what CI runs.

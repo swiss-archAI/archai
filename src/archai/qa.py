@@ -819,9 +819,22 @@ def apertus_usage(log, enabled):
     return {"enabled": bool(enabled), "models": list(models.values())}
 
 
+def mark_limited(out, blocked=None):
+    """Marks an answer made without Apertus because the call budget is used up. `blocked` is the CallBlocked that stopped
+    the first attempt: the requests that attempt had sent still count."""
+    out["apertus_limited"] = True
+    if blocked is not None and blocked.requests:
+        out["apertus"] = apertus_usage(blocked.requests, False)
+    return out
+
+
 def answer(idx, q, k=6, use_llm=True, rewrite="off"):
     with llm.count_requests() as log:
-        out = _answer(idx, q, k, use_llm, rewrite)
+        try:
+            out = _answer(idx, q, k, use_llm, rewrite)
+        except llm.CallBlocked as e:
+            e.requests = log
+            raise
     out["apertus"] = apertus_usage(log, use_llm)
     c = confidence(out)
     if c:
