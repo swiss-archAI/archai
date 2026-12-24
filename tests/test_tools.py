@@ -297,3 +297,30 @@ def test_answer_uses_the_deterministic_aggregate_for_a_pupil_count_question():
     assert out["sources"] is hits and "12 + 30 = 42" in out["answer"] and out["cited"] == [1, 2]
     # a question that only mentions children keeps the normal answer path
     assert answer(_PupilIndex(hits), "Wie viele Stunden waren die Kinder in der Schule?", use_llm=False)["answer_source"] == "extractive"
+
+
+def test_answer_counts_requests_per_apertus_model(monkeypatch):
+    """Retries and requests sent from worker threads count; without Apertus nothing is sent."""
+    from concurrent.futures import ThreadPoolExecutor
+    from archai import qa, llm
+    replies = iter([OSError("down"), "24 Kinder [1].", "x", "x", "x"])
+
+    def send(_body):
+        r = next(replies)
+        if isinstance(r, Exception):
+            raise r
+        return {"choices": [{"message": {"content": r}}]}
+    monkeypatch.setattr(llm, "_send", send)
+    monkeypatch.setattr(llm, "_fails", {"n": 0})
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+
+    class Idx:
+        def search(self, q, k, rewrite):
+            return [{"id": "a", "doc_id": "d", "kind": "stapfer", "qno": "III.12", "text": "Schulkinder 24.", "cite": "c", "url": "u"}], {"intents": [], "places": []}
+    o = qa.answer(Idx(), "Wie alt ist die Schule in Hörnli?")
+    assert o["answer_source"] == "apertus"
+    assert o["apertus"] == {"enabled": True, "models": [{"model": llm.MODEL, "requests": 2, "failed": 1}]}
+    with llm.count_requests() as log, ThreadPoolExecutor(3) as ex:
+        list(ex.map(llm.counted(lambda p: llm.chat_text(p)), "abc"))
+    assert log == [(llm.MODEL, True)] * 3
+    assert qa.answer(Idx(), "Wie alt ist die Schule?", use_llm=False)["apertus"] == {"enabled": False, "models": []}

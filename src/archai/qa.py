@@ -809,8 +809,20 @@ def render_pupil_totals(agg, question):
     return "\n".join(lines)
 
 
+def apertus_usage(log, enabled):
+    """What the answer cost: requests sent per Apertus model (retries included) and how many of them failed."""
+    models = {}
+    for model, ok in log:
+        m = models.setdefault(model, {"model": model, "requests": 0, "failed": 0})
+        m["requests"] += 1
+        m["failed"] += not ok
+    return {"enabled": bool(enabled), "models": list(models.values())}
+
+
 def answer(idx, q, k=6, use_llm=True, rewrite="off"):
-    out = _answer(idx, q, k, use_llm, rewrite)
+    with llm.count_requests() as log:
+        out = _answer(idx, q, k, use_llm, rewrite)
+    out["apertus"] = apertus_usage(log, use_llm)
     c = confidence(out)
     if c:
         out["confidence"] = c

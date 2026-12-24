@@ -2,7 +2,8 @@
 
 Retries with backoff, JSON repair, schema checks, and a circuit breaker: once the endpoint keeps failing,
 callers get None and the pipeline falls back to deterministic-only output instead of crashing."""
-import json, os, re, time, urllib.error, urllib.request
+import contextvars, json, os, re, time, urllib.error, urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 
 _ENV = Path(os.environ.get("ARCHAI_ENV", Path.home() / ".config/archai/apertus.env"))
@@ -74,9 +75,48 @@ def check_schema(obj, schema):
     return problems
 
 
+_requests = contextvars.ContextVar("apertus_requests", default=None)
+
+
+@contextmanager
+def count_requests():
+    """Collects (model, ok) for every HTTP request sent inside the block, retries included. Worker threads do not
+    inherit the context: wrap what they run in `counted`."""
+    log = []
+    token = _requests.set(log)
+    try:
+        yield log
+    finally:
+        _requests.reset(token)
+
+
+def counted(fn):
+    """fn, reporting to the caller's count_requests block when a thread pool runs it."""
+    log = _requests.get()
+
+    def run(*a, **k):
+        token = _requests.set(log)
+        try:
+            return fn(*a, **k)
+        finally:
+            _requests.reset(token)
+    return run
+
+
 def _post(body):
     if on_call is not None:
         on_call()
+    log, ok = _requests.get(), False
+    try:
+        d = _send(body)
+        ok = True
+        return d
+    finally:
+        if log is not None:
+            log.append((body["model"], ok))
+
+
+def _send(body):
     req = urllib.request.Request(BASE + "/chat/completions", json.dumps(body).encode(),
                                  {"Content-Type": "application/json", "Authorization": f"Bearer {KEY}"})
     with urllib.request.urlopen(req, timeout=TIMEOUT) as r:

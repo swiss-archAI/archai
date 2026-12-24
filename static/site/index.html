@@ -361,7 +361,7 @@ button{font:inherit}
   <div style="display:flex;flex-direction:column;gap:16px;max-width:780px;margin-bottom:40px">
     <div style="font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:0.14em;text-transform:uppercase;color:#6fa58f">04 · Q&amp;A simulator · DE / FR / EN</div>
     <h2 data-scramble="1" style="margin:0;font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(40px,5vw,72px);line-height:1">Ask the archive. <em style="color:#e2553a">Watch it check itself.</em></h2>
-    <p style="margin:0;color:#c9bfa8;font-size:17px">Type any question or pick one. The simulator runs the answer path: Apertus rewrites the question, code validates the route, a hybrid search finds passages, Apertus answers with [n] citations, and every number is checked against the source it cites.</p>
+    <p style="margin:0;color:#c9bfa8;font-size:17px">Type any question or pick one. The answer comes first, then its references, then how it was analysed: with Apertus switched on, Apertus rewrites the question, code validates the route, a hybrid search finds passages, Apertus answers with [n] citations, and every number is checked against the source it cites.</p>
   </div>
 
   <div style="display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start">
@@ -379,7 +379,6 @@ button{font:inherit}
     </div>
 
     <div style="flex:3 1 560px;min-width:0;border:1px solid #2e2a22;background:#16130f;position:relative;overflow:hidden">
-      <div style="position:absolute;right:28px;top:96px;z-index:4;pointer-events:none;border:4px double {{ stampCol }};color:{{ stampCol }};padding:10px 18px;font-family:'IBM Plex Mono',monospace;font-weight:500;font-size:22px;letter-spacing:0.18em;text-transform:uppercase;opacity:{{ stampOp }};transform:rotate(-12deg) scale({{ stampSc }})">{{ stampTxt }}</div>
       <div style="position:absolute;inset:0;pointer-events:none;z-index:3;transform:translate3d(0,{{ sweepY }},0)"><div style="height:120px;background:linear-gradient(180deg,rgba(111,165,143,0),rgba(111,165,143,0.07),rgba(111,165,143,0))"></div></div>
       <div style="padding:16px 20px;border-bottom:1px solid #2e2a22;display:flex;flex-direction:column;gap:10px;background:#12100c">
         <div style="display:flex;gap:10px;align-items:flex-end;padding:10px 10px 10px 14px;background:#0d0b08;transition:border-color .2s,box-shadow .2s;border:1px solid {{ chatBd }};box-shadow:{{ chatGlow }}">
@@ -399,36 +398,30 @@ button{font:inherit}
           <div style="flex:1;min-width:220px;font-family:'Instrument Serif',serif;font-size:28px;line-height:1.15">“{{ cur.q }}”</div>
           <button onClick="{{ simRun }}" style="border:none;cursor:pointer;background:#e2553a;color:#12100c;padding:12px 18px;font-weight:600;border-radius:2px;font-family:'IBM Plex Mono',monospace;font-size:13px" style-hover="background:#eee4cc">↻ Re-run</button>
         </div>
-        <div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px">
-          <sc-for list="{{ simStages }}" as="ss" hint-placeholder-count="5">
-            <div style="display:flex;flex-direction:column;gap:6px">
-              <div style="height:3px;background:#2e2a22"><div style="height:3px;background:{{ ss.col }};width:100%;transform-origin:left;transform:scaleX({{ ss.w }})"></div></div>
-              <div style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:{{ ss.txt }}">{{ ss.label }}</div>
-            </div>
+      </div>
+
+      <div data-sim="answer" style="padding:22px 24px;border-bottom:1px solid #2e2a22;display:flex;flex-direction:column;gap:14px">
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
+          <div style="font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#eee4cc">Answer</div>
+          <div style="font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:600;padding:5px 12px;border-radius:2px;border:1px solid {{ ap.col }};background:{{ ap.bg }};color:{{ ap.fg }}">{{ ap.label }}</div>
+        </div>
+        <div style="font-family:'Instrument Serif',serif;font-size:26px;line-height:1.35;color:#eee4cc;min-height:72px;text-wrap:pretty">{{ ansShown }}<span style="color:#e2553a;opacity:{{ caret }}">▌</span></div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-family:'IBM Plex Mono',monospace;font-size:12px;line-height:1.5;color:#a89d86">
+          <span>{{ ap.note }}</span>
+          <sc-for list="{{ ap.models }}" as="am" hint-placeholder-count="0">
+            <span style="border:1px solid #4a4336;padding:3px 9px;color:#eee4cc">{{ am.name }} · <b style="color:#c9a45c">{{ am.n }}</b> {{ am.unit }}</span>
           </sc-for>
         </div>
       </div>
 
-      <div style="padding:22px 24px;display:flex;flex-direction:column;gap:22px">
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:18px">
-          <div style="display:flex;flex-direction:column;gap:8px;opacity:{{ simOp.rw }};transition:opacity .3s">
-            <div style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:#c9a45c;letter-spacing:0.08em;text-transform:uppercase">① Apertus · rewrite</div>
-            <div style="background:#0d0b08;padding:12px 14px;font-family:'IBM Plex Mono',monospace;font-size:12px;line-height:1.6;color:#c9bfa8;white-space:pre-wrap;word-break:break-word;min-height:84px">{{ rwShown }}</div>
-          </div>
-          <div style="display:flex;flex-direction:column;gap:8px;opacity:{{ simOp.rt }};transition:opacity .3s">
-            <div style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:#6fa58f;letter-spacing:0.08em;text-transform:uppercase">② Code · validate route</div>
-            <div style="display:flex;flex-direction:column;gap:6px">
-              <sc-for list="{{ routeRows }}" as="rr" hint-placeholder-count="3">
-                <div style="display:grid;grid-template-columns:72px 1fr 18px;gap:10px;font-family:'IBM Plex Mono',monospace;font-size:12px;padding:7px 10px;border:1px solid #2e2a22;transition:opacity .3s;opacity:{{ rr.op }}">
-                  <span style="color:#7d735f">{{ rr.k }}</span><span style="color:#eee4cc">{{ rr.v }}</span><span style="color:{{ rr.col }}">{{ rr.m }}</span>
-                </div>
-              </sc-for>
-            </div>
-          </div>
+      <div data-sim="references" style="padding:22px 24px;border-bottom:1px solid #2e2a22;display:flex;flex-direction:column;gap:10px;opacity:{{ simOp.refs }};transition:opacity .3s">
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
+          <div style="font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#eee4cc">References</div>
+            <sc-if value="{{ canPdf }}" hint-placeholder-val="{{ false }}">
+              <button onClick="{{ exportPdf }}" title="All cited sources of this answer as a PDF" style="display:flex;align-items:center;gap:8px;border:1px solid #c9a45c;background:linear-gradient(135deg,#221c14,#16130f);color:#eee4cc;cursor:pointer;padding:8px 14px;border-radius:2px;font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:0.04em;box-shadow:0 0 0 1px rgba(201,164,92,.15),0 6px 18px rgba(0,0,0,.35);transition:all .2s" style-hover="background:#c9a45c;color:#12100c">{{ pdfLabel }}</button>
+            </sc-if>
         </div>
-
-        <div style="display:flex;flex-direction:column;gap:8px;opacity:{{ simOp.rv }};transition:opacity .3s">
-          <div style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:#6fa58f;letter-spacing:0.08em;text-transform:uppercase">③ Code · hybrid TF-IDF search · {{ cur.poolNote }}</div>
+        <sc-if value="{{ noRefs }}" hint-placeholder-val="{{ false }}"><div style="font-size:14px;color:#a89d86">No source is cited for this question.</div></sc-if>
           <sc-for list="{{ passages }}" as="pg" hint-placeholder-count="3">
             <div style="display:grid;grid-template-columns:28px minmax(0,1fr) 120px;gap:12px;align-items:center;padding:10px 12px;border:1px solid #2e2a22;background:#12100c">
               <span style="font-family:'IBM Plex Mono',monospace;font-size:12px;color:#e2553a">[{{ pg.n }}]</span>
@@ -445,24 +438,66 @@ button{font:inherit}
               </div>
             </div>
           </sc-for>
-        </div>
-
-        <div style="display:flex;flex-direction:column;gap:10px;opacity:{{ simOp.an }};transition:opacity .3s">
-          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
-            <div style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:#c9a45c;letter-spacing:0.08em;text-transform:uppercase">④ Apertus · answer · {{ cur.source }}</div>
-            <sc-if value="{{ canPdf }}" hint-placeholder-val="{{ false }}">
-              <button onClick="{{ exportPdf }}" title="All cited sources of this answer as a PDF" style="display:flex;align-items:center;gap:8px;border:1px solid #c9a45c;background:linear-gradient(135deg,#221c14,#16130f);color:#eee4cc;cursor:pointer;padding:8px 14px;border-radius:2px;font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:0.04em;box-shadow:0 0 0 1px rgba(201,164,92,.15),0 6px 18px rgba(0,0,0,.35);transition:all .2s" style-hover="background:#c9a45c;color:#12100c">{{ pdfLabel }}</button>
-            </sc-if>
-          </div>
-          <div style="font-family:'Instrument Serif',serif;font-size:26px;line-height:1.35;color:#eee4cc;min-height:72px;text-wrap:pretty">{{ ansShown }}<span style="color:#e2553a;opacity:{{ caret }}">▌</span></div>
           <sc-if value="{{ hasLinks }}" hint-placeholder-val="{{ false }}">
             <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
-              <span style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:#a89d86;letter-spacing:0.08em;text-transform:uppercase">Cited sources</span>
+              <span style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:#a89d86;letter-spacing:0.08em;text-transform:uppercase">All cited</span>
               <sc-for list="{{ srcLinks }}" as="sl" hint-placeholder-count="0">
                 <a href="{{ sl.url }}" target="_blank" rel="noopener noreferrer" title="{{ sl.cite }}" style="font-family:'IBM Plex Mono',monospace;font-size:12px;color:#e2553a;border:1px solid #e2553a;padding:2px 7px;text-decoration:none">{{ sl.label }} ↗</a>
               </sc-for>
             </div>
           </sc-if>
+          <sc-if value="{{ hasNear }}" hint-placeholder-val="{{ false }}">
+            <div style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:#a89d86;letter-spacing:0.08em;text-transform:uppercase;margin-top:6px">Closest passages found · not cited by the answer</div>
+          </sc-if>
+          <sc-for list="{{ nearPassages }}" as="pg" hint-placeholder-count="0">
+            <div style="display:grid;grid-template-columns:28px minmax(0,1fr) 120px;gap:12px;align-items:center;padding:10px 12px;border:1px solid #2e2a22;background:#12100c">
+              <span style="font-family:'IBM Plex Mono',monospace;font-size:12px;color:#e2553a">[{{ pg.n }}]</span>
+              <div style="display:flex;flex-direction:column;gap:3px;min-width:0">
+                <span style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:#a89d86">{{ pg.sig }}</span>
+                <span style="font-size:14px;color:#eee4cc">{{ pg.txt }}</span>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">
+                <span style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:#a89d86">{{ pg.score }}</span>
+                <div style="width:100%;height:3px;background:#2e2a22"><div style="height:3px;background:#6fa58f;width:100%;transform-origin:left;transform:scaleX({{ pg.w }})"></div></div>
+                <sc-if value="{{ pg.hasUrl }}" hint-placeholder-val="{{ false }}">
+                  <a href="{{ pg.url }}" target="_blank" rel="noopener noreferrer" title="Open this passage in the archive" style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:#12100c;background:#c9a45c;padding:3px 8px;text-decoration:none;white-space:nowrap">Open source ↗</a>
+                </sc-if>
+              </div>
+            </div>
+          </sc-for>
+      </div>
+
+      <div data-sim="analysis" style="padding:22px 24px;display:flex;flex-direction:column;gap:22px;position:relative">
+      <div style="position:absolute;right:28px;bottom:142px;z-index:4;pointer-events:none;border:4px double {{ stampCol }};color:{{ stampCol }};padding:10px 18px;font-family:'IBM Plex Mono',monospace;font-weight:500;font-size:22px;letter-spacing:0.18em;text-transform:uppercase;opacity:{{ stampOp }};transform:rotate(-12deg) scale({{ stampSc }})">{{ stampTxt }}</div>
+        <div style="font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#eee4cc">How it was analysed</div>
+        <div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px">
+          <sc-for list="{{ simStages }}" as="ss" hint-placeholder-count="5">
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <div style="height:3px;background:#2e2a22"><div style="height:3px;background:{{ ss.col }};width:100%;transform-origin:left;transform:scaleX({{ ss.w }})"></div></div>
+              <div style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:{{ ss.txt }}">{{ ss.label }}</div>
+            </div>
+          </sc-for>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:18px">
+          <div style="display:flex;flex-direction:column;gap:8px;opacity:{{ simOp.rw }};transition:opacity .3s">
+            <div style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:#c9a45c;letter-spacing:0.08em;text-transform:uppercase">① {{ cur.rwStep }}</div>
+            <div style="background:#0d0b08;padding:12px 14px;font-family:'IBM Plex Mono',monospace;font-size:12px;line-height:1.6;color:#c9bfa8;white-space:pre-wrap;word-break:break-word;min-height:84px">{{ rwShown }}</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;opacity:{{ simOp.rt }};transition:opacity .3s">
+            <div style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:#6fa58f;letter-spacing:0.08em;text-transform:uppercase">② Code · validate route</div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              <sc-for list="{{ routeRows }}" as="rr" hint-placeholder-count="3">
+                <div style="display:grid;grid-template-columns:72px 1fr 18px;gap:10px;font-family:'IBM Plex Mono',monospace;font-size:12px;padding:7px 10px;border:1px solid #2e2a22;transition:opacity .3s;opacity:{{ rr.op }}">
+                  <span style="color:#7d735f">{{ rr.k }}</span><span style="color:#eee4cc">{{ rr.v }}</span><span style="color:{{ rr.col }}">{{ rr.m }}</span>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:8px;font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:0.08em;text-transform:uppercase">
+          <div style="color:#6fa58f;opacity:{{ simOp.rv }};transition:opacity .3s">③ Code · hybrid TF-IDF search · {{ cur.poolNote }}</div>
+          <div style="color:#c9a45c;opacity:{{ simOp.an }};transition:opacity .3s">④ {{ cur.ansStep }} · {{ cur.source }}</div>
         </div>
 
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:18px;border-top:1px solid #2e2a22;padding-top:18px;opacity:{{ simOp.ck }};transition:opacity .3s">
@@ -484,7 +519,7 @@ button{font:inherit}
       </div>
     </div>
   </div>
-  <div style="margin-top:16px;font-size:13px;color:#7d735f">Live: what you type, a chip or an example goes to <span style="font-family:'IBM Plex Mono',monospace">POST /api/ask</span> on the full index (Apertus 70B; code checks every number and citation). Only if the server cannot be reached does a generated stand-in answer, marked “demo stand-in”. The first example on screen is illustrative until you run one.</div>
+  <div style="margin-top:16px;font-size:13px;color:#7d735f">Live: what you type, a chip or an example goes to <span style="font-family:'IBM Plex Mono',monospace">POST /api/ask</span> on the full index (code checks every number and citation). {{ apServer }} Only if the server cannot be reached does a generated stand-in answer, marked “demo stand-in”. The first example on screen is illustrative until you run one.</div>
 </div>
 </sc-if>
 
@@ -1407,9 +1442,12 @@ const liveSim = (o, text) => {
   const src = o.answer_source || 'apertus', r = o.route || {}, plan = o.data_plan, nc = o.number_check || {};
   const no = ['not_found', 'no_direct_answer', 'invalid_input'].includes(src);
   const list = v => [].concat(v == null ? [] : v).join(', ');
+  // what Apertus did, from the reply: only the dynamic rewrite sets routed_by, the single-shot one leaves route.rewrite without "failed"
+  const routed = r.routed_by === 'apertus-dynamic' || !!(r.rewrite && !('failed' in r.rewrite));
+  const planned = !!plan && plan.from !== 'rules', phrased = !!plan && plan.phrased_by === 'apertus';
   const rw = plan ? { engine: 'data question', dataset: plan.dataset, unit: plan.unit, filters: plan.filters,
       measure: plan.measure ? (plan.measure.what || plan.measure.field) : null, operation: plan.operation, condition: plan.condition || null, group_by: plan.group_by || null }
-    : { dataset: r.dataset || null, intents: r.intents || [], sections: r.sections || [], places: r.places || [], years: r.years || null, routed_by: r.routed_by || 'rules' };
+    : { dataset: r.dataset || null, intents: r.intents || [], sections: r.sections || [], places: r.places || [], years: r.years || null, routed_by: r.routed_by || (routed ? 'apertus-rewrite' : 'rules') };
   const route = plan
     ? [['engine', 'data · ' + plan.operation, true],
        ['filters', Object.entries(plan.filters || {}).map(([k, v]) => k + ': ' + list(v)).join(' · ') || 'all records', true],
@@ -1419,11 +1457,15 @@ const liveSim = (o, text) => {
        ['section', list(r.sections) || list(r.intents) || '—', !!((r.sections || []).length || (r.intents || []).length)]];
   const srcs = o.sources || [];
   const top = Math.max(1e-9, ...srcs.map(x => +x.score || 0));
-  const pass = srcs.slice(0, 3).map(x => [String(x.cite || x.doc_id || ''), String(x.text || '').replace(/\s+/g, ' ').slice(0, 180),
-    x.score != null ? Math.max(0.05, Math.min(1, (+x.score) / top)) : 0.8, x.url || null]);
-  const links = srcs.map((x, i) => ({ n: i + 1, url: x.url || null, cite: String(x.cite || x.doc_id || '') })).filter(l => l.url);
+  const citedNs = new Set(o.cited || []);
+  const card = ([x, n]) => [String(x.cite || x.doc_id || ''), String(x.text || '').replace(/\s+/g, ' ').slice(0, 180),
+    x.score != null ? Math.max(0.05, Math.min(1, (+x.score) / top)) : 0.8, x.url || null, n];
+  const numbered = srcs.map((x, i) => [x, i + 1]);  // [n] in the answer is the position in sources[]
+  const pass = numbered.filter(([, n]) => citedNs.has(n)).slice(0, 6).map(card);
+  const near = numbered.filter(([, n]) => !citedNs.has(n)).slice(0, src === 'aggregate' ? 0 : 3).map(card);
+  const links = srcs.map((x, i) => ({ n: i + 1, url: x.url || null, cite: String(x.cite || x.doc_id || '') })).filter(l => l.url && citedNs.has(l.n));
   const full = { question: text, answer: String(o.answer || ''), answer_source: src, number_check: nc, confidence: o.confidence || null,
-    sources: srcs.map((x, i) => ({ n: i + 1, doc_id: x.doc_id, cite: x.cite, text: x.text, url: x.url, year: x.year, kind: x.kind })) };
+    sources: srcs.map((x, i) => ({ n: i + 1, doc_id: x.doc_id, cite: x.cite, text: x.text, url: x.url, year: x.year, kind: x.kind })).filter(x => citedNs.has(x.n)) };
   let ans = String(o.answer || '');
   if (src === 'aggregate') {  // the phrased summary and the code-written result line; the full audit is in the API reply
     const first = ans.split('\n\n')[0], res = (ans.match(/^(?:Result|Ergebnis|Résultat)[^\n]*/m) || [''])[0];
@@ -1439,19 +1481,47 @@ const liveSim = (o, text) => {
   if (!no) checks.push(['✓', (o.cited || []).length + ' citations resolve to sources', 1]);
   if (no) checks.push(['✓', 'declined instead of guessing', 1]);
   const conf = o.confidence && o.confidence.percent != null ? o.confidence.percent / 100 : null;
-  return { custom: true, live: true, q: text, lang: detectLang(text), vk: no ? 'no' : 'ok', kind: (o.apertus_limited ? 'daily Apertus limit reached · ' : '') + (LIVE_KIND[src] || src),
+  return { custom: true, live: true, apertus: o.apertus || null, limited: !!o.apertus_limited, rejected: !!o.llm_rejected, planned, routed, phrased,
+    rwStep: plan ? (planned ? 'Apertus · plan' : 'Rules · plan') : routed ? 'Apertus · rewrite' : 'Rules · route',
+    ansStep: src === 'apertus' ? 'Apertus · answer' : src === 'aggregate' ? (phrased ? 'Code · compute, Apertus · phrase' : 'Code · compute') : 'Code · answer',
+    q: text, lang: detectLang(text), vk: no ? 'no' : 'ok', kind: (o.apertus_limited ? 'daily Apertus limit reached · ' : '') + (LIVE_KIND[src] || src),
     rw: JSON.stringify(rw, null, 1), route,
     pool: src === 'aggregate' ? srcs.length + ' records cited' : r.filtered_pool ? 'top ' + srcs.length + ' of ' + r.filtered_pool + ' passages' : 'top ' + srcs.length + ' passages',
-    pass, links, full, ans, checks: checks.slice(0, 4), source: 'answer_source: ' + src, verdict: LIVE_VERDICT[src] || src, conf };
+    pass, near, links, full, ans, checks: checks.slice(0, 4), source: 'answer_source: ' + src, verdict: LIVE_VERDICT[src] || src, conf };
+};
+// with or without Apertus, from the reply itself: answer_source plus the requests the server counted per model
+const apertusUse = q => {
+  const a = q.live && q.apertus, src = q.full && q.full.answer_source;
+  const off = (note, label) => ({ label: label || '○ Without Apertus', note, col: '#a89d86', bg: 'transparent', fg: '#eee4cc', models: [], used: false });
+  if (!q.live) return off('Not a live answer: no request was sent to Apertus.', q.custom ? '○ Demo stand-in' : '○ Illustrative example');
+  if (src === 'rate_limited') return off('The question was stopped by a limit: no request was sent to Apertus.', '○ Rate limited');
+  if (!a) return off('This server does not report its Apertus requests.', '○ Apertus use unknown');
+  const models = a.models.map(m => ({ name: m.model, n: m.requests, unit: (m.requests === 1 ? 'query' : 'queries') + (m.failed ? ' · ' + m.failed + ' failed' : '') }));
+  const ok = a.models.some(m => m.requests > m.failed);
+  if (q.limited) return { ...off('Daily Apertus limit reached: ' + (src === 'aggregate' ? 'computed by code instead.' : 'quoted passages instead.')), models };
+  if (!a.enabled) return off('No Apertus key on this server: ' + (src === 'aggregate' ? 'code computed this from the cited records.' : src === 'extractive' ? 'these are the best matching passages, quoted.' : 'rules and search only.') + ' 0 queries.');
+  if (!models.length) return off(src === 'invalid_input' ? 'Nothing to ask: the question holds no word. 0 queries.' : 'Apertus was not reached: 0 queries sent.');
+  if (!ok) return { ...off('Apertus did not reply.'), models };
+  if (src === 'extractive') return { ...off(q.rejected ? 'Apertus drafted an answer, but the code check rejected it: passages quoted instead.' : 'Apertus gave no answer: passages quoted instead.', '◐ Passages, not an Apertus answer'), col: C.gold, fg: C.gold, models, used: true };
+  if (src === 'aggregate' && !q.planned && !q.routed && !q.phrased) return { ...off('Rules read the question and code computed the result; no Apertus reply was used.'), models };
+  return { label: '● With Apertus', note: src === 'apertus' ? 'Apertus wrote this answer from the sources.' : src === 'aggregate' ? (q.planned ? 'Apertus planned the data question; code computed the result.' : (q.routed ? 'Apertus routed the question; ' : 'Rules routed the question; ') + (q.rwStep === 'Rules · plan' ? 'rules planned it and ' : '') + 'code computed the result.') + (q.phrased ? ' Apertus phrased the summary.' : '') : 'Apertus was consulted; the reply is a fixed text.',
+    col: C.gold, bg: C.gold, fg: '#12100c', models, used: true };
+};
+// examples and stand-ins carry no cited[]: read the [n] and [a–b] citations from the answer text
+const splitCited = q => {
+  const ns = new Set();
+  for (const m of q.ans.matchAll(/\[(\d+)(?:\s*[–-]\s*(\d+))?\]/g)) for (let n = +m[1]; n <= Math.min(+(m[2] || m[1]), q.pass.length); n++) ns.add(n);
+  const all = q.pass.map(([sig, txt, sc, url], i) => [sig, txt, sc, url || null, i + 1]);
+  return { pass: all.filter(x => ns.has(x[4])), near: all.filter(x => !ns.has(x[4])) };
 };
 const localSim = text => {
   const t = text.toLowerCase();
   const pick = /fischenthal|verdien|lohn|earn|salary|gages|wage/.test(t) ? 0 : /wie viele|how many|combien|total|bern/.test(t) ? 1 : /moudon|livre|book|buch/.test(t) ? 2 : /nucl|atom|kern|consult|vernehml/.test(t) ? 3 : 4;
-  return { ...SIM[pick], q: text, custom: true };
+  return { ...SIM[pick], q: text, custom: true, live: false };
 };
 const limitSim = (text, msg) => ({
   custom: true, live: true, q: text, lang: detectLang(text), vk: 'no', kind: 'rate limited',
-  rw: 'Request stopped by a limit.', route: [], pool: '', pass: [], links: [],
+  rw: 'Request stopped by a limit.', route: [], pool: '', pass: [], near: [], links: [],
   full: { question: text, answer: msg, answer_source: 'rate_limited', number_check: {}, confidence: null, sources: [] },
   ans: msg, checks: [['!', 'request stopped; limit reached', 1]],
   source: 'HTTP 429 · rate limited', verdict: 'Rate limited', conf: null,
@@ -1687,6 +1757,7 @@ class Component extends DCLogic {
     mx: 0.5, my: 0.3, tab: 0, tick: 0, enterT: 0, pipeT: -1, sel: 3, agentT: 0, agentPlay: false, simQ: 0, simT: -1, onbT: -1, spd: { pipe: 1, agent: 1, onb: 1 }, impReq: 2186, impMin: 45, impShare: 40, impCost: 90, pdfBusy: false };
   componentDidMount() {
     fetch('../api/metrics').then(r => r.ok ? r.json() : null).then(j => j && j.metrics && this.setState({ metrics: j.metrics })).catch(() => {});
+    fetch('../api/health').then(r => r.ok ? r.json() : null).then(j => j && this.setState({ health: j })).catch(() => {});
     let tries = 0, base = false;  // /api/site: real examples for every tab; the simulator's answers arrive once they have run
     const site = () => fetch('../api/site').then(r => r.ok ? r.json() : null).then(d => {
       if (d && !base) { applySite(d); base = true; this.setState({ site: true }); }
@@ -2191,27 +2262,33 @@ class Component extends DCLogic {
     // simulator
     const ALLQ = [...SIM, ...s.custom]; const q = ALLQ[s.simQ] || SIM[0], st2 = s.simT < 0 ? 0 : s.simT;
     const decl = q.vk === 'no';
-    const B = [0, 22, 36, 58, 118, 140];
+    const A1 = 40, B = [50, 68, 84, 100, 120, 140];  // the answer types first (to A1), its references follow, then the analysis replays
     const simStages = ['rewrite','route','retrieve','answer','check'].map((label, i) => {
       const p = cl((st2 - B[i]) / (B[i + 1] - B[i]));
       const skip = decl && i === 2;
       return { label: skip ? 'retrieve · skip' : label, w: pct(p), col: i % 2 === 0 && i !== 2 ? C.gold : C.green, txt: p > 0 ? C.ink : C.dim };
     });
     if (s.simBusy) simStages.forEach((x, i) => { x.w = i === 0 ? (0.15 + 0.7 * Math.abs(Math.sin(t / 6))).toFixed(4) : '0'; if (i === 0) { x.label = 'rewriting' + '.'.repeat(1 + Math.floor(t / 4) % 3); x.txt = C.ink; } else x.txt = C.dim; });
-    const simOp = { rw: st2 >= B[0] ? 1 : .25, rt: st2 >= B[1] ? 1 : .25, rv: st2 >= B[2] ? (decl ? .35 : 1) : .25, an: st2 >= B[3] ? 1 : .25, ck: st2 >= B[4] ? 1 : .25 };
-    const rwShown = s.simBusy ? 'Apertus is reading the question' + '.'.repeat(1 + Math.floor(t / 4) % 3) : (q.rw.slice(0, Math.floor(st2 * 5.5)) || ' ');
+    const ap = s.simBusy ? { label: '… Working', note: 'Waiting for the answer.', col: '#4a4336', bg: 'transparent', fg: '#a89d86', models: [], used: false } : apertusUse(q);
+    const apOn = s.health ? s.health.apertus_configured : null;
+    const simOp = { refs: s.simBusy ? .25 : st2 >= 20 ? 1 : .25, rw: st2 >= B[0] ? 1 : .25, rt: st2 >= B[1] ? 1 : .25, rv: st2 >= B[2] ? (decl ? .35 : 1) : .25, an: st2 >= B[3] ? 1 : .25, ck: st2 >= B[4] ? 1 : .25 };
+    const rwShown = s.simBusy ? (apOn === false ? 'Searching without Apertus' : 'Apertus is reading the question') + '.'.repeat(1 + Math.floor(t / 4) % 3) : (q.rw.slice(0, Math.floor(Math.max(0, st2 - B[0]) * 18)) || ' ');
     const routeRows = q.route.map(([k, v, ok], i) => { const show = st2 >= B[1] + 3 + i * 4;
       return { k, v, op: show ? 1 : 0.2, m: show ? (ok ? '✓' : '✗') : '·', col: ok ? C.green : C.red }; });
-    const passages = q.pass.map(([sig, txt, sc, url], i) => { const p = ease((st2 - B[2] - i * 3) / 12);
-      return { n: i + 1, sig, txt, score: (sc * p).toFixed(2), w: pct(sc * p), url: url || '#', hasUrl: !!url }; });
-    const srcLinks = (q.links || []).map(l => ({ ...l, label: '[' + l.n + ']' }));
-    const canPdf = !!(q.full && q.full.sources && q.full.sources.length) && st2 >= B[3];
-    const ansN = Math.floor(Math.max(0, st2 - B[3]) * (q.ans.length / 56));
+    const toCard = ([sig, txt, sc, url, n], i) => { const p = ease((st2 - 20 - i * 3) / 12);
+      return { n: n || i + 1, sig, txt, score: (sc * p).toFixed(2), w: pct(sc * p), url: url || '#', hasUrl: !!url }; };
+    const shown = s.simBusy ? { pass: [], near: [] } : q.live ? q : splitCited(q);
+    const passages = shown.pass.map(toCard), nearPassages = shown.near.map(toCard);
+    const srcLinks = (s.simBusy ? [] : q.links || []).map(l => ({ ...l, label: '[' + l.n + ']' }));
+    const canPdf = !!(q.full && q.full.sources && q.full.sources.length) && !s.simBusy;
+    const ansN = s.simBusy ? 0 : Math.ceil(st2 * (q.ans.length / A1));
     const ansShown = q.ans.slice(0, ansN);
-    const caret = st2 >= B[3] && ansN < q.ans.length ? pulse : 0;
+    const caret = ansN < q.ans.length ? pulse : 0;
     const checks = q.checks.map(([m, tx], i) => ({ m: st2 >= B[4] + 2 + i * 4 ? m : '·', t: tx, col: m === '∑' ? C.gold : C.green }));
     const done = st2 >= 140;
-    const cur2 = { q: s.simBusy ? s.pending : q.q, poolNote: q.pool, source: q.source, verdict: done ? q.verdict : '…',
+    const cur2 = { q: s.simBusy ? s.pending : q.q, poolNote: s.simBusy ? '…' : q.pool, source: s.simBusy ? '…' : q.source,
+      rwStep: s.simBusy ? (apOn == null ? 'Rewrite' : apOn ? 'Apertus · rewrite' : 'Rules · route (no Apertus)') : q.rwStep || 'Rewrite',
+      ansStep: s.simBusy ? 'Answer' : q.ansStep || 'Answer', verdict: done ? q.verdict : '…',
       confLabel: done ? (decl ? 'not answered' : q.conf == null ? 'computed · numbers checked' : `confidence ${Math.round(q.conf * 100)}%`) : 'checking' };
     const verdictCol = decl ? C.red : C.green;
     const confW = done ? pct(decl || q.conf == null ? 1 : q.conf) : '0';
@@ -2518,9 +2595,10 @@ class Component extends DCLogic {
       agentToggle: () => this.setState(x => x.agentT >= AGENT_END ? { agentT: 0, agentPlay: true } : { agentPlay: !x.agentPlay }),
       agentNext: () => { const n = AG.find(v => v > at); this.agentJump(n ?? AGENT_END); },
       agentPrev: () => { const p = [...AG].reverse().find(v => v < AG[cur]) ?? 0; this.agentJump(p); },
-      simQs, cur: cur2, simStages, simOp, rwShown, routeRows, passages, srcLinks, canPdf, pdfLabel: s.pdfBusy ? 'Preparing…' : '⤓ Export sources · PDF',
+      simQs, cur: cur2, simStages, simOp, rwShown, routeRows, passages, nearPassages, hasNear: nearPassages.length > 0, srcLinks, canPdf, pdfLabel: s.pdfBusy ? 'Preparing…' : '⤓ Export sources · PDF',
       exportPdf: () => { const it = [...SIM, ...s.custom][s.simQ]; this.setState({ pdfBusy: true }); exportSourcesPdf(it).finally(() => this.setState({ pdfBusy: false })); },
-      ...this.impactView(s), hasLinks: srcLinks.length > 0 && st2 >= B[3], ansShown, caret, checks, verdictCol, confW,
+      ...this.impactView(s), hasLinks: srcLinks.length > 0, noRefs: !s.simBusy && !passages.length && !srcLinks.length, ap,
+      apServer: apOn == null ? '' : apOn ? 'This server is set up with Apertus (' + s.health.model + ').' : 'This server has no Apertus key, so it answers without Apertus.', ansShown, caret, checks, verdictCol, confW,
       simRun: () => this.setState({ simT: 0 }),
       chatText: s.chatText, chatChange: e => this.setState({ chatText: e.target.value }),
       chatKey: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.chatSend(); } },
@@ -2529,7 +2607,7 @@ class Component extends DCLogic {
       chatBd: s.simBusy ? C.gold : s.chatText ? C.red : '#2e2a22',
       chatGlow: s.simBusy ? '0 0 24px rgba(201,164,92,0.25)' : 'none',
       chatChips: CHIPS.map(c => ({ t: c, go: () => this.chatSend(c) })),
-      chatStatus: s.simBusy ? 'apertus-70b · thinking' + '.'.repeat(1 + Math.floor(t / 4) % 3) : 'Enter to send · Shift+Enter for a new line',
+      chatStatus: s.simBusy ? (apOn === false ? 'searching without Apertus' : ((s.health || {}).model || 'apertus') + ' · thinking') + '.'.repeat(1 + Math.floor(t / 4) % 3) : 'Enter to send · Shift+Enter for a new line',
       chatStatusCol: s.simBusy ? C.gold : C.dim,
       bigStats, charts, retrRows, report, asta, benchLine, astaSrc: ASTA_SRC
     };

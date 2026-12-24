@@ -686,13 +686,13 @@ def read(idx, plan, recs):
         return retry
 
     with ThreadPoolExecutor(max_workers=min(WORKERS, len(chunks))) as ex:
-        replies = list(ex.map(ask, chunks))
+        replies = list(ex.map(llm.counted(ask), chunks))
     ok = lambda obj: isinstance(obj, dict) and isinstance(obj.get("sheets"), list)  # noqa: E731
     lost = [ch for ch, (obj, _m) in zip(chunks, replies, strict=False) if not ok(obj) and len(ch) > 1]
     if lost:  # a call that failed (timeout, cut-off JSON): each of its sheets alone
         singles = [[x] for ch in lost for x in ch]
         with ThreadPoolExecutor(max_workers=min(WORKERS, len(singles))) as ex:
-            more = list(ex.map(ask, singles))
+            more = list(ex.map(llm.counted(ask), singles))
         chunks, replies = chunks + singles, replies + more
     out, retry = {}, []
     for ch, (obj, _meta) in zip(chunks, replies, strict=False):
@@ -714,7 +714,7 @@ def read(idx, plan, recs):
             return ask([(r, b) for r, b, _bad in grp], f"\nYour previous reading of these sheets failed the check: {notes}. "
                                                         "Read them again and list every figure, with exact quotes.")
         with ThreadPoolExecutor(max_workers=min(WORKERS, len(groups))) as ex:
-            replies = list(ex.map(again, groups))
+            replies = list(ex.map(llm.counted(again), groups))
         retry = []
         for grp, (obj, _meta) in zip(groups, replies, strict=False):
             if not (isinstance(obj, dict) and isinstance(obj.get("sheets"), list)):
