@@ -1,5 +1,5 @@
 """Web app routing and public rate limits: / redirects to /site/, /api/ask is limited per IP, per visitor and by daily LLM calls."""
-import asyncio, json, shutil, subprocess
+import asyncio, json, os, shutil, subprocess, sys
 from pathlib import Path
 
 import pytest
@@ -87,9 +87,21 @@ def test_global_llm_daily_budget_with_key(monkeypatch, _isolated_limits):
     _isolated_limits["t"] += 86400  # the next UTC day
     assert _ask(xff="203.0.113.9")["answer_source"] == "apertus"
 
+def _imported_constant(name, value=None):
+    """app.<name> from a fresh interpreter: `just test` loads .env into the environment, so the ambient value is configuration."""
+    env = {k: v for k, v in os.environ.items() if k != name}
+    if value is not None:
+        env[name] = value
+    run = subprocess.run([sys.executable, "-c", f"import app; print(app.{name})"], cwd=app.ROOT, env=env,
+                         capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, run.stderr
+    return run.stdout.strip()
+
+
 def test_per_visitor_quota_is_disabled_by_default():
     # the key is the socket peer unless TRUSTED_PROXY_HOPS is set: an enabled default would be one shared bucket behind a proxy
-    assert app.ASK_DAILY_LIMIT_PER_VISITOR == 0
+    assert _imported_constant("ASK_DAILY_LIMIT_PER_VISITOR") == "0"
+    assert _imported_constant("ASK_DAILY_LIMIT_PER_VISITOR", "7") == "7"  # a configured value still applies
     budget = app.DailyKeyedBudget(0)
     assert all(budget.consume("203.0.113.50") for _ in range(100))
 
