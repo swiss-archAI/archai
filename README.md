@@ -33,7 +33,7 @@ uv run app.py
 ```
 **3. Open http://127.0.0.1:8791** in your browser.
 
-The first start takes about a minute: uv downloads Python 3.12 and the libraries. After that, the app builds its
+The first start takes about a minute: uv downloads Python 3.15 and the libraries. After that, the app builds its
 search index in about 20 seconds; until then, questions answer "Index is still loading". Stop it with **Ctrl+C**,
 start it again with `uv run app.py`.
 
@@ -67,7 +67,7 @@ OpenAI-compatible Apertus endpoint works (default gateway `https://gateway.keera
 ### For developers
 With [`just`](https://just.systems/) installed (`brew install just`, `cargo install just` or `winget install Casey.Just`):
 ```bash
-just setup            # .venv with every dependency group (Python 3.12, from uv.lock)
+just setup            # .venv with every dependency group (Python 3.15, from uv.lock)
 just run              # the demo, reading .env
 just test             # unit tests, no network
 just check            # ruff + tests, what CI runs
