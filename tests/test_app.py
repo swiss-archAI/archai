@@ -87,6 +87,12 @@ def test_global_llm_daily_budget_with_key(monkeypatch, _isolated_limits):
     _isolated_limits["t"] += 86400  # the next UTC day
     assert _ask(xff="203.0.113.9")["answer_source"] == "apertus"
 
+def test_per_visitor_quota_is_disabled_by_default():
+    # the key is the socket peer unless TRUSTED_PROXY_HOPS is set: an enabled default would be one shared bucket behind a proxy
+    assert app.ASK_DAILY_LIMIT_PER_VISITOR == 0
+    budget = app.DailyKeyedBudget(0)
+    assert all(budget.consume("203.0.113.50") for _ in range(100))
+
 
 def test_per_visitor_daily_quota_keeps_the_global_budget_for_others(monkeypatch, _isolated_limits):
     app.ASK_LIMITER.limit = 100

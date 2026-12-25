@@ -115,7 +115,7 @@ class DailyKeyedBudget:
 
 ASK_RATE_LIMIT_PER_MIN = _env_int("ASK_RATE_LIMIT_PER_MIN", 15)  # 0 disables the per-IP limit
 LLM_DAILY_CALL_LIMIT = _env_int("LLM_DAILY_CALL_LIMIT", 500)  # 0 disables the daily LLM-call budget
-ASK_DAILY_LIMIT_PER_VISITOR = _env_int("ASK_DAILY_LIMIT_PER_VISITOR", 20)  # 0 disables the per-visitor daily quota
+ASK_DAILY_LIMIT_PER_VISITOR = _env_int("ASK_DAILY_LIMIT_PER_VISITOR", 0)  # 0 disables; off by default until TRUSTED_PROXY_HOPS is set behind a proxy
 TRUSTED_PROXY_HOPS = _env_int("TRUSTED_PROXY_HOPS", 0)  # 0: socket peer; N: Nth X-Forwarded-For hop from the right
 ASK_LIMITER = SlidingWindowLimiter(ASK_RATE_LIMIT_PER_MIN)
 LLM_BUDGET = DailyBudget(LLM_DAILY_CALL_LIMIT)
