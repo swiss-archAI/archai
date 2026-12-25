@@ -9,7 +9,7 @@ The aggregate SQL is not written a second time: every aggregate table is created
 drift apart. Three further relations are derived from ``stats.py``'s own definitions (``SECTION``, ``EMPTY``,
 ``TRIVIAL``, ``PLAIN``) and add the cuts a dashboard wants but the API does not aggregate per combination:
 ``section_page`` (section x page) and ``content_page`` (the empty/trivial/non-empty rule per page), plus the
-``markup_rates`` view that turns the markup count row into rates. Nothing of ``stats.py``'s own semantics is
+``markup_rates`` table that turns the markup count row into rates. Nothing of ``stats.py``'s own semantics is
 changed, and nothing here is imported by ``app.py``: no endpoint changes.
 
 The corpus stays the parquet file committed in ``data/out/``; this database file is a *derived build artifact*.
@@ -34,7 +34,7 @@ committed parquet produces, and the ~41 MB file is mostly the materialised ``ans
 | ``section_page`` | 173 | answers per (section, page): the two dimensions together |
 | ``content_page`` | 16 | the empty/trivial/non-empty rule per page |
 | ``corpus`` | 1 | what was read, and when: parquet, engine, rows, columns, build time |
-| ``markup_rates`` (view) | 5 | the markup counts as rates, one row per markup feature |
+| ``markup_rates`` | 5 | the markup counts as rates, one row per markup feature |
 
 ``answers`` is materialised rather than left as a view over the parquet so the database file is self-contained:
 Superset queries it without depending on this repository's working directory. The file is built under a temporary
@@ -75,7 +75,8 @@ DERIVED = {
 }
 
 # The markup counts (one row of six columns) in the long shape a bar chart needs: one row per markup feature.
-MARKUP_RATES = """create or replace view markup_rates as
+# A table, not a view: duckdb 1.4.2 reads only the first two parts of this union from a view that duckdb 2 stored.
+MARKUP_RATES = """create or replace table markup_rates as
 select 'transcription markup' as feature, with_transcription_markup as answers_with_feature, answers as answers_in_corpus, round(100.0 * with_transcription_markup / answers, 2) as rate_pct from markup
 union all select 'markup errors', with_markup_errors, answers, round(100.0 * with_markup_errors / answers, 2) from markup
 union all select 'uncertain readings', with_uncertain_readings, answers, round(100.0 * with_uncertain_readings / answers, 2) from markup
@@ -123,7 +124,7 @@ def build(db=None, corpus=None):
     """Build the datasource file from the corpus parquet and return :func:`report` of what was written.
 
     The aggregate tables come from ``stats.aggregate_sql`` (the /api/stats statements, bound to the parquet path);
-    the extra dimensions and the rates view are defined at the top of this module. The corpus parquet is only
+    the extra dimensions and the rates table are defined at the top of this module. The corpus parquet is only
     read, never written, and the database file is written to a temporary name and moved into place at the end.
     """
     source = stats.corpus_path(corpus)

@@ -42,7 +42,7 @@ report of every relation it wrote. The ~41 MB file is mostly the materialised `a
 | `content` | 19 | per section: answers, empty, trivial (fewer than 3 characters after trimming), non-empty |
 | `section_page` | 173 | answers per (section, page), the two filter dimensions together |
 | `content_page` | 16 | the empty/trivial/non-empty rule per page |
-| `markup_rates` (view) | 5 | the markup counts as rates, one row per markup feature |
+| `markup_rates` | 5 | the markup counts as rates, one row per markup feature |
 | `corpus` | 1 | what was read and when: parquet path, engine, rows, columns, build time |
 
 The aggregate SQL is not written a second time: `src/archai/stats.py` exposes `aggregate_sql(query, where)`, the

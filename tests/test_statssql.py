@@ -1,5 +1,6 @@
 """Datasource module: every figure in the generated DuckDB file is checked against pandas, and against /api/stats."""
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -236,3 +237,26 @@ def test_the_file_is_written_in_a_format_superset_can_open(con):
     """Superset 6.1 runs duckdb <2, which refuses a file written in the default format of duckdb 2."""
     [(tags,)] = con.execute("select tags from duckdb_databases() where not internal").fetchall()
     assert tags["storage_version"].startswith("v1.4")
+
+
+# the oldest duckdb Superset 6.1 accepts (duckdb>=1.4.2,<2); it has no wheel for the project's Python, hence its own 3.12
+OLD_READER = ["uv", "run", "--no-project", "--isolated", "--python", "3.12", "--with", "duckdb==1.4.2", "python", "-I", "-c"]
+READ_ALL = """
+import duckdb, json, sys
+con = duckdb.connect(sys.argv[1], read_only=True)
+names = [n for n, in con.execute("select table_name from information_schema.tables where table_schema = 'main'").fetchall()]
+print(json.dumps({"version": duckdb.__version__,
+                  "relations": {n: len(con.execute(f'select * from "{n}"').fetchall()) for n in names}}))
+"""
+
+
+def test_supersets_older_duckdb_reads_every_relation(db, tmp_path):
+    """The real reader, in its own process and environment: the format tag alone does not prove the file opens there."""
+    def old(*args):
+        return subprocess.run([*OLD_READER, *args], cwd=tmp_path, capture_output=True, text=True, timeout=300)
+    if not os.environ.get("CI"):  # offline or without uv: skip on a developer's machine, never in CI
+        if not shutil.which("uv") or old("import duckdb").returncode:
+            pytest.skip("needs uv and duckdb 1.4.2 (downloaded on the first run)")
+    got = old(READ_ALL, str(db["database"]))
+    assert got.returncode == 0, got.stderr
+    assert json.loads(got.stdout) == {"version": "1.4.2", "relations": db["relations"]}
