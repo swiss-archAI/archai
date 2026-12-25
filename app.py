@@ -90,11 +90,36 @@ class DailyBudget:
             return True
 
 
+class DailyKeyedBudget:
+    """In-process UTC-day quota per key (visitor IP), reset at midnight UTC; bounded like the limiter."""
+
+    def __init__(self, limit, now=time.time, max_keys=4096):
+        self.limit, self.now, self.max_keys = limit, now, max_keys
+        self._day, self._counts, self._lock = None, {}, threading.Lock()
+
+    def _roll(self, day):
+        if day != self._day:
+            self._day, self._counts = day, {}
+
+    def consume(self, key):
+        if self.limit <= 0:
+            return True
+        with self._lock:
+            self._roll(int(self.now() // 86400))
+            if len(self._counts) >= self.max_keys and key not in self._counts:
+                self._counts.pop(next(iter(self._counts)))
+            if self._counts.get(key, 0) >= self.limit:
+                return False
+            self._counts[key] = self._counts.get(key, 0) + 1
+            return True
+
 ASK_RATE_LIMIT_PER_MIN = _env_int("ASK_RATE_LIMIT_PER_MIN", 15)  # 0 disables the per-IP limit
 LLM_DAILY_CALL_LIMIT = _env_int("LLM_DAILY_CALL_LIMIT", 500)  # 0 disables the daily LLM-call budget
+ASK_DAILY_LIMIT_PER_VISITOR = _env_int("ASK_DAILY_LIMIT_PER_VISITOR", 20)  # 0 disables the per-visitor daily quota
 TRUSTED_PROXY_HOPS = _env_int("TRUSTED_PROXY_HOPS", 0)  # 0: socket peer; N: Nth X-Forwarded-For hop from the right
 ASK_LIMITER = SlidingWindowLimiter(ASK_RATE_LIMIT_PER_MIN)
 LLM_BUDGET = DailyBudget(LLM_DAILY_CALL_LIMIT)
+VISITOR_BUDGET = DailyKeyedBudget(ASK_DAILY_LIMIT_PER_VISITOR)
 
 
 class LLMBudgetExceeded(RuntimeError): pass
@@ -166,14 +191,15 @@ def health():
 
 @app.post("/api/ask")
 async def ask(body: Ask, request: Request):
-    allowed, retry_after = ASK_LIMITER.check(_client_ip(request))
+    key = _client_ip(request)
+    allowed, retry_after = ASK_LIMITER.check(key)
     if not allowed:
         return _limited("Too many questions from this address, please wait and retry.", retry_after)
     if state["idx"] is None:
         raise HTTPException(503, state["error"] or "Index is still loading, try again in a minute.")
     q = body.question.strip()
     has_key = llm.KEY not in ("", "none")
-    use_llm = has_key and LLM_BUDGET.check()[0]  # no key or no budget left -> extractive cited answer
+    use_llm = has_key and LLM_BUDGET.check()[0] and VISITOR_BUDGET.consume(key)  # no key, no daily budget or no visitor quota -> extractive cited answer
     limited = has_key and not use_llm
     try:
         out = await run_in_threadpool(qa.answer, state["idx"], q, 6, use_llm, REWRITE)
