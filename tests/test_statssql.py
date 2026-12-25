@@ -230,3 +230,9 @@ def test_cli_fails_clearly_without_the_corpus(tmp_path, capsys):
 def test_module_is_not_imported_by_the_app():
     """The datasource is repository code, not a change to the running application: app.py must not touch it."""
     assert "statssql" not in (ROOT / "app.py").read_text()
+
+
+def test_the_file_is_written_in_a_format_superset_can_open(con):
+    """Superset 6.1 runs duckdb <2, which refuses a file written in the default format of duckdb 2."""
+    [(tags,)] = con.execute("select tags from duckdb_databases() where not internal").fetchall()
+    assert tags["storage_version"].startswith("v1.4")

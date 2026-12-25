@@ -21,7 +21,7 @@ The DuckDB database file is **derived** from it, is a build artifact, and is nev
 `data/out/`, which `.gitignore` covers with `data/out/*.duckdb`.
 
 ```bash
-# from the repository root; needs the Python 3.12 virtualenv that `just setup` creates
+# from the repository root; needs the Python 3.15 virtualenv that `just setup` creates
 just statssql
 ```
 

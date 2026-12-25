@@ -48,6 +48,7 @@ from archai import stats
 
 OUT = Path("data/out")
 DEFAULT_DB = OUT / "stapfer_stats.duckdb"  # derived, gitignored (.gitignore: data/out/*.duckdb)
+STORAGE = "v1.4.0"  # file format: Superset 6.1 needs duckdb >=1.4.2,<2, which cannot open a file in the 2.x default format
 SRC = "read_parquet(?)"
 
 # The API block names of stats.aggregate_sql, keyed by the table they become (the dotted ones are the nested sheets parts).
@@ -132,7 +133,7 @@ def build(db=None, corpus=None):
     tmp.unlink(missing_ok=True)
     con = None
     try:
-        con = duckdb.connect(str(tmp))
+        con = duckdb.connect(str(tmp), config={"storage_compatibility_version": STORAGE})
         bound = [str(source)]
         blocks = stats.aggregate_sql("all")
         for table, block in AGGREGATES.items():

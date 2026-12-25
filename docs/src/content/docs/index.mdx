@@ -18,7 +18,7 @@ Everything the demo needs ships in `data/out/` (no raw dumps, no API key require
 Needs [`uv`](https://docs.astral.sh/uv/) and [`just`](https://just.systems/); the recipes are in `Justfile`.
 ```bash
 git clone <this repo> && cd <repo>
-just setup            # Python 3.12 venv + locked dependencies (uv, pyproject.toml + uv.lock)
+just setup            # Python 3.15 venv + locked dependencies (uv, pyproject.toml + uv.lock)
 just run              # http://127.0.0.1:8791
 just test             # unit tests, no network
 ```
