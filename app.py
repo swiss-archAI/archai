@@ -114,8 +114,8 @@ class DailyKeyedBudget:
             return True
 
 ASK_RATE_LIMIT_PER_MIN = _env_int("ASK_RATE_LIMIT_PER_MIN", 15)  # 0 disables the per-IP limit
-LLM_DAILY_CALL_LIMIT = _env_int("LLM_DAILY_CALL_LIMIT", 500)  # 0 disables the daily LLM-call budget
-ASK_DAILY_LIMIT_PER_VISITOR = _env_int("ASK_DAILY_LIMIT_PER_VISITOR", 500)  # 0 disables the per-visitor question quota; the 500-call global budget runs out first
+LLM_DAILY_CALL_LIMIT = _env_int("LLM_DAILY_CALL_LIMIT", 50000)  # 0 disables the daily LLM-call budget
+ASK_DAILY_LIMIT_PER_VISITOR = _env_int("ASK_DAILY_LIMIT_PER_VISITOR", 500)  # 0 disables the per-visitor question quota; keyed on _client_ip, so one shared key behind a proxy shares it
 TRUSTED_PROXY_HOPS = _env_int("TRUSTED_PROXY_HOPS", 0)  # 0: socket peer; N: Nth X-Forwarded-For hop from the right
 ASK_LIMITER = SlidingWindowLimiter(ASK_RATE_LIMIT_PER_MIN)
 LLM_BUDGET = DailyBudget(LLM_DAILY_CALL_LIMIT)

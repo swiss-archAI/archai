@@ -98,8 +98,9 @@ def _imported_constant(name, value=None):
     return run.stdout.strip()
 
 
-def test_per_visitor_quota_defaults_to_500_and_zero_disables():
-    # 500 questions/day sits above the 500-call global budget, so the default cannot cap a shared proxy key before the global budget does
+def test_limits_default_to_50000_llm_calls_and_500_questions_per_visitor():
+    # the per-visitor quota binds well below the global call budget, so the global budget is the outer ceiling and 0 still disables either
+    assert _imported_constant("LLM_DAILY_CALL_LIMIT") == "50000"
     assert _imported_constant("ASK_DAILY_LIMIT_PER_VISITOR") == "500"
     assert _imported_constant("ASK_DAILY_LIMIT_PER_VISITOR", "7") == "7"  # a configured value still applies
     budget = app.DailyKeyedBudget(0)
