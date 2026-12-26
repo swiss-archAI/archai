@@ -1,5 +1,5 @@
-"""Web app routing and public rate limits: / redirects to /site/, /api/ask is limited per IP and by daily LLM calls."""
-import asyncio, json, shutil, subprocess
+"""Web app routing and public rate limits: / redirects to /site/, /api/ask is limited per IP, per visitor and by daily LLM calls."""
+import asyncio, json, os, shutil, subprocess, sys
 from pathlib import Path
 
 import pytest
@@ -25,6 +25,7 @@ def _isolated_limits(monkeypatch):
     clock = {"t": 1_700_000_000.0}
     monkeypatch.setattr(app, "ASK_LIMITER", app.SlidingWindowLimiter(15, 60, now=lambda: clock["t"]))
     monkeypatch.setattr(app, "LLM_BUDGET", app.DailyBudget(500, now=lambda: clock["t"]))
+    monkeypatch.setattr(app, "VISITOR_BUDGET", app.DailyKeyedBudget(20, now=lambda: clock["t"]))
     monkeypatch.setattr(app, "TRUSTED_PROXY_HOPS", 1)
     monkeypatch.setattr(app.llm, "KEY", "none")
     monkeypatch.setattr(app.llm, "on_call", app._record_llm_call)
@@ -85,6 +86,69 @@ def test_global_llm_daily_budget_with_key(monkeypatch, _isolated_limits):
     assert calls["n"] == 2
     _isolated_limits["t"] += 86400  # the next UTC day
     assert _ask(xff="203.0.113.9")["answer_source"] == "apertus"
+
+def _imported_constant(name, value=None):
+    """app.<name> from a fresh interpreter: `just test` loads .env into the environment, so the ambient value is configuration."""
+    env = {k: v for k, v in os.environ.items() if k != name}
+    if value is not None:
+        env[name] = value
+    run = subprocess.run([sys.executable, "-c", f"import app; print(app.{name})"], cwd=app.ROOT, env=env,
+                         capture_output=True, text=True, timeout=120)
+    assert run.returncode == 0, run.stderr
+    return run.stdout.strip()
+
+
+def test_limits_default_to_50000_llm_calls_and_500_questions_per_visitor():
+    # the per-visitor quota binds well below the global call budget, so the global budget is the outer ceiling and 0 still disables either
+    assert _imported_constant("LLM_DAILY_CALL_LIMIT") == "50000"
+    assert _imported_constant("ASK_DAILY_LIMIT_PER_VISITOR") == "500"
+    assert _imported_constant("ASK_DAILY_LIMIT_PER_VISITOR", "7") == "7"  # a configured value still applies
+    budget = app.DailyKeyedBudget(0)
+    assert all(budget.consume("203.0.113.50") for _ in range(100))
+
+
+def test_per_visitor_daily_quota_keeps_the_global_budget_for_others(monkeypatch, _isolated_limits):
+    app.ASK_LIMITER.limit = 100
+    app.LLM_BUDGET.limit = 100
+    app.VISITOR_BUDGET.limit = 2
+    monkeypatch.setattr(app.llm, "KEY", "test-key")
+
+    def fake_answer(idx, q, k, use_llm, rewrite):
+        if use_llm:
+            app.llm.on_call()
+        return {"sources": [], "answer_source": "apertus" if use_llm else "extractive"}
+
+    monkeypatch.setattr(app.qa, "answer", fake_answer)
+    for _ in range(2):
+        assert _ask(xff="203.0.113.20")["answer_source"] == "apertus"
+    assert _ask(xff="203.0.113.20") == {"sources": [], "answer_source": "extractive", "apertus_limited": True}
+    assert _ask(xff="203.0.113.21")["answer_source"] == "apertus"  # another visitor is unaffected
+    assert app.LLM_BUDGET._count == 3
+    _isolated_limits["t"] += 86400  # next UTC day: the visitor's quota is back
+    assert _ask(xff="203.0.113.20")["answer_source"] == "apertus"
+
+
+def test_over_visitor_quota_answers_without_apertus(monkeypatch, _isolated_limits):
+    app.ASK_LIMITER.limit = 100
+    app.LLM_BUDGET.limit = 100
+    app.VISITOR_BUDGET.limit = 1
+    monkeypatch.setattr(app.llm, "KEY", "test-key")
+    calls = {"apertus": 0}
+    modes = []
+
+    def fake_answer(idx, q, k, use_llm, rewrite):
+        modes.append((use_llm, rewrite))
+        if use_llm:
+            app.llm.on_call()  # one Apertus request per answer
+            calls["apertus"] += 1
+        return {"sources": [], "answer_source": "apertus" if use_llm else "extractive"}
+
+    monkeypatch.setattr(app.qa, "answer", fake_answer)
+    assert _ask(xff="203.0.113.30")["answer_source"] == "apertus"
+    out = _ask(xff="203.0.113.30")  # over the visitor's own daily quota: no 429, no Apertus
+    assert out == {"sources": [], "answer_source": "extractive", "apertus_limited": True}
+    assert modes == [(True, app.REWRITE), (False, app.REWRITE)]
+    assert calls["apertus"] == 1 and app.LLM_BUDGET._count == 1
 
 
 def test_budget_running_out_mid_question_answers_without_apertus(monkeypatch, _isolated_limits):
