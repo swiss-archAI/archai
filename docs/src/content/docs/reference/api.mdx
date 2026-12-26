@@ -34,7 +34,7 @@ Body: `{"question": "Wie viele Kinder besuchten die Schule in Hörndli?"}` (2–
 | `route` | deterministic router output: `intents`, `places`, `filtered_pool`, optional `fallback` |
 | `sources[]` | `id`, `doc_id` (= `record_id`), `kind` (`stapfer`/`consultation`), `qno`, `text`, `cite` (archive signature, page, question), `page`, `url` (archive viewer), `facsimile`, `score` |
 | `llm_meta` | model, attempts, errors |
-| `apertus_limited` | `true` when the answer was made without Apertus because the daily Apertus budget (`LLM_DAILY_CALL_LIMIT`) or, when enabled, this visitor's daily quota (`ASK_DAILY_LIMIT_PER_VISITOR`) is used up; absent otherwise |
+| `apertus_limited` | `true` when the answer was made without Apertus because the daily Apertus budget (`LLM_DAILY_CALL_LIMIT`) or this visitor's daily quota (`ASK_DAILY_LIMIT_PER_VISITOR`) is used up; absent otherwise |
 | `llm_rejected` | present when Apertus answered without citations or with a blanket "no information": the answer is discarded |
 | `number_check` | `ok` and the numbers of the answer that the cited sources do not contain |
 

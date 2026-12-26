@@ -98,9 +98,9 @@ def _imported_constant(name, value=None):
     return run.stdout.strip()
 
 
-def test_per_visitor_quota_is_disabled_by_default():
-    # the key is the socket peer unless TRUSTED_PROXY_HOPS is set: an enabled default would be one shared bucket behind a proxy
-    assert _imported_constant("ASK_DAILY_LIMIT_PER_VISITOR") == "0"
+def test_per_visitor_quota_defaults_to_500_and_zero_disables():
+    # 500 questions/day sits above the 500-call global budget, so the default cannot cap a shared proxy key before the global budget does
+    assert _imported_constant("ASK_DAILY_LIMIT_PER_VISITOR") == "500"
     assert _imported_constant("ASK_DAILY_LIMIT_PER_VISITOR", "7") == "7"  # a configured value still applies
     budget = app.DailyKeyedBudget(0)
     assert all(budget.consume("203.0.113.50") for _ in range(100))
