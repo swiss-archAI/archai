@@ -151,6 +151,20 @@ def test_over_visitor_quota_answers_without_apertus(monkeypatch, _isolated_limit
     assert calls["apertus"] == 1 and app.LLM_BUDGET._count == 1
 
 
+def test_visitor_counter_full_refuses_new_keys_and_keeps_spent_quotas():
+    """A full visitor map must never evict a same-day count, or a spent visitor would get a fresh quota."""
+    clock = {"t": 1_700_000_000.0}
+    budget = app.DailyKeyedBudget(1, now=lambda: clock["t"], max_keys=2)
+    assert budget.consume("203.0.113.40")
+    assert not budget.consume("203.0.113.40")  # that visitor's quota is spent
+    assert budget.consume("203.0.113.41")
+    assert not budget.consume("203.0.113.42")  # full map: a newly seen key is refused, no count is evicted
+    assert not budget.consume("203.0.113.40")  # so the first visitor's spent quota stays spent
+    assert not budget.consume("203.0.113.41")
+    assert budget._counts == {"203.0.113.40": 1, "203.0.113.41": 1}
+    clock["t"] += 86400  # the next UTC day the map starts empty again
+    assert budget.consume("203.0.113.42")
+
 def test_budget_running_out_mid_question_answers_without_apertus(monkeypatch, _isolated_limits):
     app.LLM_BUDGET.limit = 1
     monkeypatch.setattr(app.llm, "KEY", "test-key")

@@ -91,7 +91,10 @@ class DailyBudget:
 
 
 class DailyKeyedBudget:
-    """In-process UTC-day quota per key (visitor IP), reset at midnight UTC; bounded like the limiter."""
+    """In-process UTC-day quota per key (visitor IP), reset at midnight UTC; at most max_keys keys per day.
+
+    Once the map is full, daily counts that are already there are never evicted: a newly seen key is refused
+    (its question is answered without Apertus) until the next UTC day, so a spent visitor never gets a fresh quota."""
 
     def __init__(self, limit, now=time.time, max_keys=4096):
         self.limit, self.now, self.max_keys = limit, now, max_keys
@@ -106,8 +109,8 @@ class DailyKeyedBudget:
             return True
         with self._lock:
             self._roll(int(self.now() // 86400))
-            if len(self._counts) >= self.max_keys and key not in self._counts:
-                self._counts.pop(next(iter(self._counts)))
+            if key not in self._counts and len(self._counts) >= self.max_keys:
+                return False  # full: keep every same-day count, refuse keys not seen yet
             if self._counts.get(key, 0) >= self.limit:
                 return False
             self._counts[key] = self._counts.get(key, 0) + 1
