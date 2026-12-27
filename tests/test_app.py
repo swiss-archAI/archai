@@ -34,11 +34,11 @@ def _isolated_limits(monkeypatch):
     return clock
 
 
-def _ask(xff=None):
+def _ask(xff=None, question="Wie alt war der Lehrer in Hörndli?"):
     headers = [(b"x-forwarded-for", xff.encode())] if xff else []
     scope = {"type": "http", "method": "POST", "path": "/api/ask", "headers": headers, "client": ("127.0.0.1", 12345),
              "query_string": b"", "server": ("testserver", 80), "scheme": "http", "http_version": "1.1", "root_path": ""}
-    return asyncio.run(app.ask(app.Ask(question="Wie alt war der Lehrer in Hörndli?"), Request(scope)))
+    return asyncio.run(app.ask(app.Ask(question=question), Request(scope)))
 
 
 def test_ask_rate_limits_by_forwarded_client_ip(_isolated_limits):
@@ -164,6 +164,24 @@ def test_visitor_counter_full_refuses_new_keys_and_keeps_spent_quotas():
     assert budget._counts == {"203.0.113.40": 1, "203.0.113.41": 1}
     clock["t"] += 86400  # the next UTC day the map starts empty again
     assert budget.consume("203.0.113.42")
+
+def test_wordless_question_spends_no_visitor_quota(monkeypatch, _isolated_limits):
+    app.ASK_LIMITER.limit = 100
+    app.LLM_BUDGET.limit = 100
+    app.VISITOR_BUDGET.limit = 1
+    monkeypatch.setattr(app.llm, "KEY", "test-key")
+    modes = []
+
+    def fake_answer(idx, q, k, use_llm, rewrite):
+        modes.append(use_llm)
+        return {"sources": [], "answer_source": "apertus" if use_llm else "invalid_input"}
+
+    monkeypatch.setattr(app.qa, "answer", fake_answer)
+    out = _ask(xff="203.0.113.60", question="??")  # passes Ask, qa answers invalid_input without Apertus
+    assert modes == [False] and out == {"sources": [], "answer_source": "invalid_input"}
+    assert app.VISITOR_BUDGET._counts == {} and app.LLM_BUDGET._count == 0
+    assert _ask(xff="203.0.113.60")["answer_source"] == "apertus"  # the visitor's real question still gets the quota
+
 
 def test_budget_running_out_mid_question_answers_without_apertus(monkeypatch, _isolated_limits):
     app.LLM_BUDGET.limit = 1

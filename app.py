@@ -202,8 +202,9 @@ async def ask(body: Ask, request: Request):
         raise HTTPException(503, state["error"] or "Index is still loading, try again in a minute.")
     q = body.question.strip()
     has_key = llm.KEY not in ("", "none")
-    use_llm = has_key and LLM_BUDGET.check()[0] and VISITOR_BUDGET.consume(key)  # no key, no daily budget or no visitor quota -> extractive cited answer
-    limited = has_key and not use_llm
+    valid = qa.has_words(q)  # a wordless question is answered invalid_input without Apertus: charge no quota for it
+    use_llm = valid and has_key and LLM_BUDGET.check()[0] and VISITOR_BUDGET.consume(key)  # no word, no key, no daily budget or no visitor quota -> no Apertus
+    limited = valid and has_key and not use_llm
     try:
         out = await run_in_threadpool(qa.answer, state["idx"], q, 6, use_llm, REWRITE)
     except LLMBudgetExceeded:  # the budget ran out during this question: answer it again without Apertus
