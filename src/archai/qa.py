@@ -444,6 +444,14 @@ CITE_RANGE = re.compile(r"\[\d+\]\s*(?:-|–|bis|to|à|au|a)\s*\[\d+\]", re.I)  
 REFUSAL = re.compile(r"cannot (fulfil+|answer|help)|can't (answer|help)|not a meaningful|unable to answer|kann (die frage )?nicht|"
                      r"keine sinnvolle|je ne peux pas|ne peux pas répondre|pas une question", re.I)
 WORD = re.compile(r"[^\W\d_]{3,}")  # a run of 3+ letters in any script
+
+
+def has_words(q):
+    """True when the question has a word to search for; wordless input ("??", digits, emoji) is answered invalid_input
+    by `_answer` before any retrieval or Apertus call, so `/api/ask` must not charge a quota for it either."""
+    return bool(WORD.search(q))
+
+
 NO_DIRECT_MSG = {
     "de": "In den gefundenen Archivstellen steht dazu keine direkte Angabe. Die relevantesten Stellen stehen unten.",
     "fr": "Les passages d'archives trouvés ne donnent pas de réponse directe. Les passages les plus pertinents sont ci-dessous.",
@@ -819,7 +827,7 @@ def answer(idx, q, k=6, use_llm=True, rewrite="off"):
 
 def _answer(idx, q, k=6, use_llm=True, rewrite="off"):
     lang = _qlang(q)
-    if not WORD.search(q):  # no word at all (emoji, punctuation, digits): nothing to search for, no model call
+    if not has_words(q):  # no word at all (emoji, punctuation, digits): nothing to search for, no model call
         return {"question": q, "route": {"intents": [], "places": []}, "sources": [], "answer": INVALID_MSG[lang],
                 "cited": [], "answer_source": "invalid_input", "citation_ok": True}
     hits, r = idx.search(q, k, rewrite if use_llm else "off")
