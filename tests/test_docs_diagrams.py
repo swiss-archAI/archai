@@ -1,9 +1,12 @@
 """The docs /architecture/ diagrams: editable Excalidraw sources, rendered PNGs and their links."""
+from __future__ import annotations
+
 import json
 import re
 import struct
 import zlib
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -16,7 +19,7 @@ PAGES = {
 ARCH_PAGE = ROOT / "docs" / "src" / "content" / "docs" / "architecture.mdx"
 
 
-def _scene(name):
+def _scene(name: str) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     data = json.loads((ARCH / f"architecture-{name}.excalidraw").read_text(encoding="utf-8"))
     assert data["type"] == "excalidraw" and data["version"] == 2
     assert isinstance(data["elements"], list) and data["elements"]
@@ -30,11 +33,11 @@ def _scene(name):
     return els, boxes, texts, arrows
 
 
-def _words(texts):
+def _words(texts: list[dict[str, Any]]) -> list[str]:
     return re.findall(r"[A-Za-z0-9][A-Za-z0-9_.\-/']*", " ".join(t["text"] for t in texts))
 
 
-def _decode_png(path):
+def _decode_png(path: Path) -> tuple[int, int, np.ndarray]:
     data = path.read_bytes()
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
     pos, idat, header = 8, bytearray(), None
@@ -93,7 +96,7 @@ def _decode_png(path):
     return width, height, pixels
 
 
-def _test_handdrawn_scene(name):
+def _test_handdrawn_scene(name: str) -> None:
     els, boxes, texts, arrows = _scene(name)
     by_id = {e["id"]: e for e in els}
     for e in els:
@@ -128,7 +131,7 @@ def _test_handdrawn_scene(name):
             assert dist <= 4, f"arrow {a['id']} endpoint is not on box {box_id}"
 
 
-def _box_put(pixels, scale, box):
+def _box_put(pixels: np.ndarray, scale: float, box: dict[str, Any]) -> int:
     margin = 8
     x0 = round((box["x"] + 10 + margin) * scale)
     y0 = round((box["y"] + 10 + margin) * scale)
@@ -138,7 +141,7 @@ def _box_put(pixels, scale, box):
     return int((patch.sum(axis=2) < 360).sum())
 
 
-def _test_rendered_png(name):
+def _test_rendered_png(name: str) -> None:
     els, boxes, texts, _ = _scene(name)
     path = ARCH / f"architecture-{name}.png"
     width, height, pixels = _decode_png(path)
@@ -153,11 +156,11 @@ def _test_rendered_png(name):
             assert _box_put(pixels, scale, b) > 50, f"no rendered label inside {b['id']}"
 
 
-def _png_chunk(kind, payload):
+def _png_chunk(kind: bytes, payload: bytes) -> bytes:
     return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
 
 
-def test_png_decoder_handles_all_five_scanline_filters(tmp_path):
+def test_png_decoder_handles_all_five_scanline_filters(tmp_path: Path) -> None:
     width, height, bpp = 9, 10, 4
     pixels = ((np.arange(height * width * bpp).reshape(height, width, bpp) * 37 + 11) % 256).astype(np.uint8)
     rows = pixels.reshape(height, width * bpp)
@@ -197,17 +200,17 @@ def test_png_decoder_handles_all_five_scanline_filters(tmp_path):
     np.testing.assert_array_equal(decoded, pixels)
 
 
-def test_excalidraw_sources_are_handdrawn_and_editable():
+def test_excalidraw_sources_are_handdrawn_and_editable() -> None:
     for name in PAGES:
         _test_handdrawn_scene(name)
 
 
-def test_rendered_pngs_show_the_excalidraw_scenes():
+def test_rendered_pngs_show_the_excalidraw_scenes() -> None:
     for name in PAGES:
         _test_rendered_png(name)
 
 
-def test_overview_is_plainer_and_simpler():
+def test_overview_is_plainer_and_simpler() -> None:
     _, boxes, texts, _ = _scene("overview")
     content = " ".join(t["text"] for t in texts)
     for fact in ("1799", "federal archives", "2,250 school records", "2,819", "Cited answers",
@@ -218,7 +221,7 @@ def test_overview_is_plainer_and_simpler():
     assert len(real) <= 8 and len(_words(texts)) <= 70  # was 10 boxes / 118 words in Mermaid
 
 
-def test_technical_map_keeps_the_engineering_facts_and_is_simpler():
+def test_technical_map_keeps_the_engineering_facts_and_is_simpler() -> None:
     _, boxes, texts, _ = _scene("technical")
     content = " ".join(t["text"] for t in texts)
     for fact in ("archai.pipeline", "ingest", "clean", "link", "enrich", "agent", "export",
@@ -231,7 +234,7 @@ def test_technical_map_keeps_the_engineering_facts_and_is_simpler():
     assert len(real) <= 12 and len(_words(texts)) <= 110  # was 17 boxes / 177 words in Mermaid
 
 
-def test_docs_pages_link_the_excalidraw_sources_and_existing_images():
+def test_docs_pages_link_the_excalidraw_sources_and_existing_images() -> None:
     pages = [ARCH_PAGE, *PAGES.values()]
     for page in pages:
         text = page.read_text(encoding="utf-8")

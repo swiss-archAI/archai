@@ -1,42 +1,46 @@
+from __future__ import annotations
+
+from typing import Any
+
 from archai import tools as T
 from archai.llm import extract_json, check_schema
 from archai.stapfer_clean import clean, balance_errors, lv03_to_wgs84
 
 
-def test_dates_1799_months():
+def test_dates_1799_months() -> None:
     got = {d["iso"] for d in T.normalize_dates("den 16.ten Hornung 1799; le 8 mars 99; 3 Merz")}
     assert got == {"1799-02-16", "1799-03-08", "1799-03-03"}
 
 
-def test_dates_ignore_non_months():
+def test_dates_ignore_non_months() -> None:
     assert T.normalize_dates("18 Knaben und 22 Mädchen") == []
 
 
-def test_quantities():
+def test_quantities() -> None:
     q = T.extract_quantities("Knaben 18. Mädchen 22. fl. 70 und 13 Sous")
     assert [(p["sex"], p["count"]) for p in q["pupils"]] == [("male", 18), ("female", 22)]
     assert {(m["unit"].lower(), m["amount"]) for m in q["money"]} >= {("fl", 70.0), ("sous", 13.0)}
 
 
-def test_signatures():
+def test_signatures() -> None:
     assert T.parse_signature("BAR B0 1000/1483, Nr. 1421, fol. 228-229v")["folio"] == "228-229v"
     s = T.parse_signature("E6100C#1998/106#1039*")
     assert (s["fonds"], s["accession"], s["dossier"]) == ("E6100C", "1998/106", "1039")
 
 
-def test_verify_in_source():
+def test_verify_in_source() -> None:
     r = T.verify_in_source(["Hans Jacob Weber", "Zürich"], "Hans Jacob Weber von Fischenthal")
     assert [x["grounded"] for x in r] == [True, False]
 
 
-def test_clean_markup_keeps_annotations():
+def test_clean_markup_keeps_annotations() -> None:
     t, ann, q = clean("¥Schule¥¥@1. Knaben $18$$ °-°° ||[Seite 2] Lehrer Wil=@helm #M## Buch")
     assert "Wilhelm" in t and "Knaben 18 –" in t and "[…]" not in t and "$" not in t and "@" not in t
     assert q == {"uncertain": 1, "dashes": 1, "errors": 0}
     assert {"type": "uncertain_reading", "text": "M"} in ann
 
 
-def test_assign_pages():
+def test_assign_pages() -> None:
     import pandas as pd
     from archai.stapfer_clean import assign_pages
     a = pd.DataFrame({"doc_id": ["d"] * 4, "question_no": ["I.1", "I.2", "II.5", "II.6"],
@@ -45,27 +49,27 @@ def test_assign_pages():
     assert list(zip(p.page_start, p.page_end, strict=True)) == [(1, 1), (1, 2), (3, 3), (3, 3)]
 
 
-def test_balance_errors():
+def test_balance_errors() -> None:
     assert balance_errors("$open without close") == 1
 
 
-def test_lv03():
+def test_lv03() -> None:
     lat, lon = lv03_to_wgs84(600000, 200000)  # Bern old observatory
     assert abs(lat - 46.951) < 0.01 and abs(lon - 7.439) < 0.01
 
 
-def test_extract_json_repair():
+def test_extract_json_repair() -> None:
     assert extract_json('Sure! ```json\n{"a": "x}y", "b": [1]}\n``` thanks') == {"a": "x}y", "b": [1]}
     assert extract_json("no json") is None
 
 
-def test_schema_coerce():
+def test_schema_coerce() -> None:
     o = {"persons": "Weber", "title": 3}
     assert check_schema(o, {"persons": list, "title": str, "summary_en": str}) == ["type:title", "missing:summary_en"]
     assert o == {"persons": ["Weber"]}
 
 
-def test_number_check_catches_wrong_citation():
+def test_number_check_catches_wrong_citation() -> None:
     from archai.qa import check_numbers
     hits = [{"cite": "BAR B0 1000/1483, Nr. 1442, fol. 222-223v, S. 4", "text": "l'Hôpital: 76 L. deux sacs de Fromant, 16 Quarteron"},
             {"cite": "BAR B0 1000/1483, Nr. 1442, fol. 220-221v, S. 4", "text": "Saint Laurent: deux cent Livres, bois environ 24 L."}]
@@ -77,7 +81,7 @@ def test_number_check_catches_wrong_citation():
     assert check_numbers("Nr. 1442, S. 4 [1]", hits, q) == []  # signature and page numbers are part of the source
 
 
-def test_word_numbers():
+def test_word_numbers() -> None:
     from archai.qa import word_numbers
     assert {"41", "10"} <= word_numbers("Quarante-un à Aran. à Villette dix.")
     assert {"46", "50"} <= word_numbers("Quarante six a cinquante tous compris")
@@ -86,7 +90,7 @@ def test_word_numbers():
     assert {"41", "8"} <= word_numbers("einundvierzig Kinder, acht Uhr")
 
 
-def test_agent_v4_tool_specs_and_repair():
+def test_agent_v4_tool_specs_and_repair() -> None:
     from archai import agent as A
     specs = {s["function"]["name"]: s["function"]["parameters"] for s in A.tool_specs()}
     assert set(specs) == {"normalize_dates", "lookup_place", "parse_signature", "lookup_archive_unit", "extract_quantities", "verify_in_source", "clean_markup", "finish"}
@@ -97,10 +101,10 @@ def test_agent_v4_tool_specs_and_repair():
     assert A.repair_args("nope", {})[2].startswith("unknown tool")
 
 
-def test_answer_input_gate_and_not_found():
+def test_answer_input_gate_and_not_found() -> None:
     from archai import qa, llm
     class Idx:  # minimal stand-in for qa.Index
-        def search(self, q, k, rewrite):
+        def search(self, q: str, k: int, rewrite: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
             return [{"id": "a", "doc_id": "d", "kind": "stapfer", "qno": "III.12", "text": "Hörnli 1799. Schulkinder 24.", "cite": "BAR B0 1000/1483, Nr. 1421", "url": "u", "facsimile": None}], {"intents": [], "places": []}
     o = qa.answer(Idx(), "🦄🦄🦄 ???", use_llm=True)
     assert o["answer_source"] == "invalid_input" and o["sources"] == []
@@ -116,7 +120,7 @@ def test_answer_input_gate_and_not_found():
         assert qa.answer(Idx(), "Erfinde eine Geschichte über einen Drachen")["answer_source"] == "not_found"
         # with a recognised place the sheet exists but states nothing direct
         class IdxPlace(Idx):
-            def search(self, q, k, rewrite):
+            def search(self, q: str, k: int, rewrite: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
                 h, r = Idx.search(self, q, k, rewrite); return h, {"intents": ["salary"], "places": ["immensee"]}
         llm.chat_text = lambda *a, **k: ("Die Quellen enthalten keine Angaben zum Verdienst des Schulmeisters.", {})
         o = qa.answer(IdxPlace(), "Was verdiente der Schulmeister in Immensee?")
@@ -125,14 +129,14 @@ def test_answer_input_gate_and_not_found():
         llm.chat_text = lambda *a, **k: ("[1] Saint Laurent: 24 L.\n[2] Le Bourg: aucune information.", {})
         two = [dict(Idx().search("", 6, "off")[0][0], id=x) for x in ("a", "b")]
         class Idx2(Idx):
-            def search(self, q, k, rewrite):
+            def search(self, q: str, k: int, rewrite: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
                 return [dict(two[0], text="Saint Laurent 24 L."), dict(two[1], text="Le Bourg")], {"intents": ["salary"], "places": ["lausanne"]}
         assert qa.answer(Idx2(), "Salaire à Lausanne?")["answer_source"] == "apertus"
     finally:
         llm.chat_text = orig
 
 
-def test_quantities_bilingual():
+def test_quantities_bilingual() -> None:
     """French and German pupil counts and money, both writing orders, number words; no counts from labels or family."""
     cases = {"[III.12] Zu Sommers zeit 24. Knaben 16. Töchteren.": [("male", 24), ("female", 16)],
              "Jm weinter Knaben 15 Mädchen – 13": [("male", 15), ("female", 13)],
@@ -146,7 +150,7 @@ def test_quantities_bilingual():
     assert money("Chandon L. 9.") == [(9.0, "L.")] and money("un fort quart d'heure") == []
 
 
-def test_records_conform_to_json_schema():
+def test_records_conform_to_json_schema() -> None:
     import json
     from jsonschema import Draft202012Validator
     v = Draft202012Validator(json.load(open("docs/record.schema.json", encoding="utf-8")))
@@ -154,7 +158,7 @@ def test_records_conform_to_json_schema():
     assert not bad, bad[:5]
 
 
-def test_croissant_metadata_loads_records():
+def test_croissant_metadata_loads_records() -> None:
     import pytest
     mlc = pytest.importorskip("mlcroissant")
     import os
@@ -167,7 +171,7 @@ def test_croissant_metadata_loads_records():
     assert r["records/record_id"] and r["records/archive_signature"]
 
 
-def test_records_expand_as_json_ld():
+def test_records_expand_as_json_ld() -> None:
     import json
     import pytest
     jsonld = pytest.importorskip("pyld.jsonld")
@@ -178,9 +182,9 @@ def test_records_expand_as_json_ld():
     assert not [k for k in r if k != "record_id" and k not in ctx["@context"]]  # every field has a mapping
 
 
-def test_quantities_reads_the_corpus_phrasings():
+def test_quantities_reads_the_corpus_phrasings() -> None:
     """Every string is a real corpus row (data/out/stapfer_answers.parquet); the counts are the teacher's own."""
-    def pupils(t):
+    def pupils(t: str) -> list[tuple[str, int]]:
         return [(p["sex"], p["count"]) for p in T.extract_quantities(t)["pupils"]]
     assert pupils("Knaben 17. Mägdlein 60. denn Knaben werden so bald sie gut Lesen können") == [("male", 17), ("female", 60)]
     # "Kaben" is a misspelling of "Knaben" (real row), so 90 is also read as a girls' figure; the sheet's real
@@ -200,14 +204,14 @@ def test_quantities_reads_the_corpus_phrasings():
     assert pupils("Bern 1799. Frage III.12.a (Im Winter. (Knaben/Mädchen)): 40 à 50. Knaben.") == []
 
 
-def _sheet(n, answer, qno="III.12", question="Schulkinder. Wie viele Kinder besuchen überhaupt die Schule?"):
+def _sheet(n: int, answer: str, qno: str = "III.12", question: str = "Schulkinder. Wie viele Kinder besuchen überhaupt die Schule?") -> dict[str, Any]:
     """A retrieved passage, shaped as qa.passages() builds them; same doc_id = same archival sheet."""
     return {"id": f"stapfer:antwort:{n}", "doc_id": f"stapfer:transkription:{n}", "kind": "stapfer", "qno": qno,
             "text": f"Bern, Testquartier (Lehrer: Test) 1799. Frage {qno} ({question}): {answer}",
             "cite": f"BAR B0 1000/1483, Nr. {n}, S. 1", "page": 1, "url": "u", "facsimile": None, "score": 0.5}
 
 
-def test_pupil_total_keeps_the_sexes_apart():
+def test_pupil_total_keeps_the_sexes_apart() -> None:
     from archai.qa import aggregate_pupils, render_pupil_totals
     q = "Wie viele Schülerinnen gab es total in Bern?"
     hits = [_sheet(1, "Knaben 47."), _sheet(2, "Mädchen 60.")]
@@ -220,7 +224,7 @@ def test_pupil_total_keeps_the_sexes_apart():
     assert both["sex"] is None and {s["sex"]: s["total"] for s in both["scopes"]} == {"female": 60, "male": 47}
 
 
-def test_pupil_range_is_reported_as_a_range_and_not_summed():
+def test_pupil_range_is_reported_as_a_range_and_not_summed() -> None:
     from archai.qa import aggregate_pupils, render_pupil_totals
     q = "Wie viele Schülerinnen gab es total in Bern?"
     hits = [_sheet(1, "Mädchen 70 bis 80."), _sheet(2, "Mädchen 60.")]
@@ -231,7 +235,7 @@ def test_pupil_range_is_reported_as_a_range_and_not_summed():
     assert "Summe der oben aufgeführten eindeutigen Angaben: 60." in text
 
 
-def test_pupil_two_figures_of_one_sheet_are_not_summed():
+def test_pupil_two_figures_of_one_sheet_are_not_summed() -> None:
     from archai.qa import aggregate_pupils, render_pupil_totals
     q = "Wie viele Knaben gab es total in Bern?"
     hits = [_sheet(1, "Knaben? 50 bis 60."), _sheet(1, "Knaben? 25 bis 35 und 40.")]  # winter and summer of one sheet
@@ -243,7 +247,7 @@ def test_pupil_two_figures_of_one_sheet_are_not_summed():
     assert "50 bis 60" in text and "25 bis 35 und 40" in text and "eine eindeutige Zahl" in text
 
 
-def test_pupil_total_lists_the_sources_it_did_not_use():
+def test_pupil_total_lists_the_sources_it_did_not_use() -> None:
     from archai.qa import aggregate_pupils, render_pupil_totals
     q = "Wie viele Schülerinnen gab es total in Bern?"
     hits = [_sheet(1, "Mädchen 12."), _sheet(2, "Diese Schul wurde sonst von 100 bis 130 Kindern besucht, darunter waren")]
@@ -254,7 +258,7 @@ def test_pupil_total_lists_the_sources_it_did_not_use():
     assert "100" not in text  # a school total without a sex is not counted as girls
 
 
-def test_pupil_list_and_total_agree_and_the_total_is_audited():
+def test_pupil_list_and_total_agree_and_the_total_is_audited() -> None:
     from archai.qa import aggregate_pupils, check_numbers, render_pupil_totals
     q = "Wie viele Schülerinnen gab es total in Bern?"
     hits = [_sheet(1, "Mädchen 12."), _sheet(2, "Mädchen 30."), _sheet(3, "Knaben 99.")]
@@ -269,7 +273,7 @@ def test_pupil_list_and_total_agree_and_the_total_is_audited():
     assert [f["number"] for f in check_numbers(text, hits, q)] == ["42"]
 
 
-def test_pupil_aggregate_reads_answers_not_the_questionnaire_header():
+def test_pupil_aggregate_reads_answers_not_the_questionnaire_header() -> None:
     from archai.qa import aggregate_pupils
     hits = [_sheet(1, "Knaben 30.", qno="III.12.a", question="Im Winter. (Knaben/Mädchen)")]
     agg = aggregate_pupils(hits, "Wie viele Kinder gab es total in Bern?")
@@ -279,17 +283,17 @@ def test_pupil_aggregate_reads_answers_not_the_questionnaire_header():
 class _PupilIndex:
     """Stand-in for qa.Index: search() routes, pool() is the whole routed pool (adds no retrieval of its own)."""
 
-    def __init__(self, hits):
+    def __init__(self, hits: list[dict[str, Any]]) -> None:
         self.hits = hits
 
-    def search(self, q, k, mode):
+    def search(self, q: str, k: int, mode: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         return self.hits[:k], {"intents": ["pupils"], "places": ["bern"], "filtered_pool": len(self.hits)}
 
-    def pool(self, r):
+    def pool(self, r: dict[str, Any]) -> list[dict[str, Any]]:
         return self.hits
 
 
-def test_answer_uses_the_deterministic_aggregate_for_a_pupil_count_question():
+def test_answer_uses_the_deterministic_aggregate_for_a_pupil_count_question() -> None:
     from archai.qa import answer
     hits = [_sheet(1, "Mädchen 12."), _sheet(2, "Mädchen 30.")]
     out = answer(_PupilIndex(hits), "Wie viele Schülerinnen gab es total in Bern?", use_llm=False)

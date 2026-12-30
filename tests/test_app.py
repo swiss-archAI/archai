@@ -1,19 +1,23 @@
 """Web app routing and public rate limits: / redirects to /site/, /api/ask is limited per IP, per visitor and by daily LLM calls."""
+from __future__ import annotations
+
 import asyncio, json, os, shutil, subprocess, sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 import app
 
 
-def test_root_redirects_to_site():
+def test_root_redirects_to_site() -> None:
     r = next(r for r in app.app.routes if getattr(r, "path", None) == "/").endpoint()
     assert r.status_code == 307 and r.headers["location"] == "site/"
 
 
-def test_site_mount_serves_page_and_runtime():
+def test_site_mount_serves_page_and_runtime() -> None:
     site = next(r for r in app.app.routes if getattr(r, "path", None) == "/site")
     root = Path(site.app.directory)
     assert (root / "index.html").exists() and (root / "support.js").exists()
@@ -21,7 +25,7 @@ def test_site_mount_serves_page_and_runtime():
 
 
 @pytest.fixture(autouse=True)
-def _isolated_limits(monkeypatch):
+def _isolated_limits(monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
     clock = {"t": 1_700_000_000.0}
     monkeypatch.setattr(app, "ASK_LIMITER", app.SlidingWindowLimiter(15, 60, now=lambda: clock["t"]))
     monkeypatch.setattr(app, "LLM_BUDGET", app.DailyBudget(500, now=lambda: clock["t"]))
@@ -34,14 +38,14 @@ def _isolated_limits(monkeypatch):
     return clock
 
 
-def _ask(xff=None, question="Wie alt war der Lehrer in Hörndli?"):
+def _ask(xff: str | None = None, question: str = "Wie alt war der Lehrer in Hörndli?") -> dict[str, Any] | JSONResponse:
     headers = [(b"x-forwarded-for", xff.encode())] if xff else []
     scope = {"type": "http", "method": "POST", "path": "/api/ask", "headers": headers, "client": ("127.0.0.1", 12345),
              "query_string": b"", "server": ("testserver", 80), "scheme": "http", "http_version": "1.1", "root_path": ""}
     return asyncio.run(app.ask(app.Ask(question=question), Request(scope)))
 
 
-def test_ask_rate_limits_by_forwarded_client_ip(_isolated_limits):
+def test_ask_rate_limits_by_forwarded_client_ip(_isolated_limits: dict[str, float]) -> None:
     app.ASK_LIMITER.limit = 1
     assert isinstance(_ask(xff="10.0.0.1, 203.0.113.7"), dict)
     limited = _ask(xff="198.51.100.99, 203.0.113.7")
@@ -50,14 +54,14 @@ def test_ask_rate_limits_by_forwarded_client_ip(_isolated_limits):
     assert isinstance(_ask(xff="10.0.0.1, 203.0.113.8"), dict)
 
 
-def test_forwarded_header_ignored_without_trusted_proxy(_isolated_limits):
+def test_forwarded_header_ignored_without_trusted_proxy(_isolated_limits: dict[str, float]) -> None:
     app.TRUSTED_PROXY_HOPS = 0
     app.ASK_LIMITER.limit = 1
     assert isinstance(_ask(xff="203.0.113.7"), dict)
     assert _ask(xff="203.0.113.8").status_code == 429
 
 
-def test_rate_limit_window_resets_and_budget_needs_key(_isolated_limits):
+def test_rate_limit_window_resets_and_budget_needs_key(_isolated_limits: dict[str, float]) -> None:
     app.ASK_LIMITER.limit = 1
     assert isinstance(_ask(xff="198.51.100.4"), dict)
     assert _ask(xff="198.51.100.4").status_code == 429
@@ -68,13 +72,13 @@ def test_rate_limit_window_resets_and_budget_needs_key(_isolated_limits):
     assert isinstance(_ask(xff="198.51.100.5"), dict)
 
 
-def test_global_llm_daily_budget_with_key(monkeypatch, _isolated_limits):
+def test_global_llm_daily_budget_with_key(monkeypatch: pytest.MonkeyPatch, _isolated_limits: dict[str, float]) -> None:
     app.ASK_LIMITER.limit = 100
     app.LLM_BUDGET.limit = 2
     monkeypatch.setattr(app.llm, "KEY", "test-key")
     calls = {"n": 0}
 
-    def fake_answer(idx, q, k, use_llm, rewrite):
+    def fake_answer(idx: Any, q: str, k: int, use_llm: bool, rewrite: str) -> dict[str, Any]:
         if use_llm:
             app.llm.on_call()  # one Apertus request per answer
             calls["n"] += 1
@@ -87,7 +91,7 @@ def test_global_llm_daily_budget_with_key(monkeypatch, _isolated_limits):
     _isolated_limits["t"] += 86400  # the next UTC day
     assert _ask(xff="203.0.113.9")["answer_source"] == "apertus"
 
-def _imported_constant(name, value=None):
+def _imported_constant(name: str, value: str | None = None) -> str:
     """app.<name> from a fresh interpreter: `just test` loads .env into the environment, so the ambient value is configuration."""
     env = {k: v for k, v in os.environ.items() if k != name}
     if value is not None:
@@ -98,7 +102,7 @@ def _imported_constant(name, value=None):
     return run.stdout.strip()
 
 
-def test_limits_default_to_50000_llm_calls_and_500_questions_per_visitor():
+def test_limits_default_to_50000_llm_calls_and_500_questions_per_visitor() -> None:
     # the per-visitor quota binds well below the global call budget, so the global budget is the outer ceiling and 0 still disables either
     assert _imported_constant("LLM_DAILY_CALL_LIMIT") == "50000"
     assert _imported_constant("ASK_DAILY_LIMIT_PER_VISITOR") == "500"
@@ -107,13 +111,13 @@ def test_limits_default_to_50000_llm_calls_and_500_questions_per_visitor():
     assert all(budget.consume("203.0.113.50") for _ in range(100))
 
 
-def test_per_visitor_daily_quota_keeps_the_global_budget_for_others(monkeypatch, _isolated_limits):
+def test_per_visitor_daily_quota_keeps_the_global_budget_for_others(monkeypatch: pytest.MonkeyPatch, _isolated_limits: dict[str, float]) -> None:
     app.ASK_LIMITER.limit = 100
     app.LLM_BUDGET.limit = 100
     app.VISITOR_BUDGET.limit = 2
     monkeypatch.setattr(app.llm, "KEY", "test-key")
 
-    def fake_answer(idx, q, k, use_llm, rewrite):
+    def fake_answer(idx: Any, q: str, k: int, use_llm: bool, rewrite: str) -> dict[str, Any]:
         if use_llm:
             app.llm.on_call()
         return {"sources": [], "answer_source": "apertus" if use_llm else "extractive"}
@@ -128,7 +132,7 @@ def test_per_visitor_daily_quota_keeps_the_global_budget_for_others(monkeypatch,
     assert _ask(xff="203.0.113.20")["answer_source"] == "apertus"
 
 
-def test_over_visitor_quota_answers_without_apertus(monkeypatch, _isolated_limits):
+def test_over_visitor_quota_answers_without_apertus(monkeypatch: pytest.MonkeyPatch, _isolated_limits: dict[str, float]) -> None:
     app.ASK_LIMITER.limit = 100
     app.LLM_BUDGET.limit = 100
     app.VISITOR_BUDGET.limit = 1
@@ -136,7 +140,7 @@ def test_over_visitor_quota_answers_without_apertus(monkeypatch, _isolated_limit
     calls = {"apertus": 0}
     modes = []
 
-    def fake_answer(idx, q, k, use_llm, rewrite):
+    def fake_answer(idx: Any, q: str, k: int, use_llm: bool, rewrite: str) -> dict[str, Any]:
         modes.append((use_llm, rewrite))
         if use_llm:
             app.llm.on_call()  # one Apertus request per answer
@@ -151,7 +155,7 @@ def test_over_visitor_quota_answers_without_apertus(monkeypatch, _isolated_limit
     assert calls["apertus"] == 1 and app.LLM_BUDGET._count == 1
 
 
-def test_visitor_counter_full_refuses_new_keys_and_keeps_spent_quotas():
+def test_visitor_counter_full_refuses_new_keys_and_keeps_spent_quotas() -> None:
     """A full visitor map must never evict a same-day count, or a spent visitor would get a fresh quota."""
     clock = {"t": 1_700_000_000.0}
     budget = app.DailyKeyedBudget(1, now=lambda: clock["t"], max_keys=2)
@@ -165,14 +169,14 @@ def test_visitor_counter_full_refuses_new_keys_and_keeps_spent_quotas():
     clock["t"] += 86400  # the next UTC day the map starts empty again
     assert budget.consume("203.0.113.42")
 
-def test_wordless_question_spends_no_visitor_quota(monkeypatch, _isolated_limits):
+def test_wordless_question_spends_no_visitor_quota(monkeypatch: pytest.MonkeyPatch, _isolated_limits: dict[str, float]) -> None:
     app.ASK_LIMITER.limit = 100
     app.LLM_BUDGET.limit = 100
     app.VISITOR_BUDGET.limit = 1
     monkeypatch.setattr(app.llm, "KEY", "test-key")
     modes = []
 
-    def fake_answer(idx, q, k, use_llm, rewrite):
+    def fake_answer(idx: Any, q: str, k: int, use_llm: bool, rewrite: str) -> dict[str, Any]:
         modes.append(use_llm)
         return {"sources": [], "answer_source": "apertus" if use_llm else "invalid_input"}
 
@@ -183,12 +187,12 @@ def test_wordless_question_spends_no_visitor_quota(monkeypatch, _isolated_limits
     assert _ask(xff="203.0.113.60")["answer_source"] == "apertus"  # the visitor's real question still gets the quota
 
 
-def test_budget_running_out_mid_question_answers_without_apertus(monkeypatch, _isolated_limits):
+def test_budget_running_out_mid_question_answers_without_apertus(monkeypatch: pytest.MonkeyPatch, _isolated_limits: dict[str, float]) -> None:
     app.LLM_BUDGET.limit = 1
     monkeypatch.setattr(app.llm, "KEY", "test-key")
     modes = []
 
-    def fake_answer(idx, q, k, use_llm, rewrite):
+    def fake_answer(idx: Any, q: str, k: int, use_llm: bool, rewrite: str) -> dict[str, Any]:
         modes.append((use_llm, rewrite))
         if use_llm:
             app.llm.on_call()
@@ -199,7 +203,7 @@ def test_budget_running_out_mid_question_answers_without_apertus(monkeypatch, _i
     assert modes == [(True, app.REWRITE), (False, "off")]
 
 
-def test_per_ip_limit_still_applies_without_budget(monkeypatch, _isolated_limits):
+def test_per_ip_limit_still_applies_without_budget(monkeypatch: pytest.MonkeyPatch, _isolated_limits: dict[str, float]) -> None:
     app.ASK_LIMITER.limit = 1
     app.LLM_BUDGET.limit = 1
     monkeypatch.setattr(app.llm, "KEY", "test-key")
@@ -208,7 +212,7 @@ def test_per_ip_limit_still_applies_without_budget(monkeypatch, _isolated_limits
     assert _ask(xff="203.0.113.9").status_code == 429
 
 
-def test_health_stays_open_when_limited(monkeypatch, _isolated_limits):
+def test_health_stays_open_when_limited(monkeypatch: pytest.MonkeyPatch, _isolated_limits: dict[str, float]) -> None:
     app.ASK_LIMITER.limit = 1
     app.LLM_BUDGET.limit = 1
     monkeypatch.setattr(app.llm, "KEY", "test-key")
@@ -218,13 +222,13 @@ def test_health_stays_open_when_limited(monkeypatch, _isolated_limits):
     assert app.health()["ready"] is True
 
 
-def test_sim_answers_use_extractive_fallback_on_budget_failure(monkeypatch):
+def test_sim_answers_use_extractive_fallback_on_budget_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     import time
     from archai import site
     monkeypatch.setattr(site, "_SIM", {"answers": None, "running": False})
     calls = []
 
-    def fake_answer(idx, q, k=6, use_llm=True, rewrite="off"):
+    def fake_answer(idx: Any, q: str, k: int = 6, use_llm: bool = True, rewrite: str = "off") -> dict[str, Any]:
         calls.append(use_llm)
         if use_llm:
             raise RuntimeError("daily LLM call budget reached")
@@ -240,7 +244,7 @@ def test_sim_answers_use_extractive_fallback_on_budget_failure(monkeypatch):
     assert calls.count(False) == len(site.SIM_QS)
 
 
-def test_site_shows_429_detail_and_retry_before_fallback():
+def test_site_shows_429_detail_and_retry_before_fallback() -> None:
     html = (Path(app.ROOT) / "static/site/index.html").read_text(encoding="utf-8")
     assert "res.status === 429" in html and "body.retry_after" in html and "Retry after" in html
     assert html.index("item.kind === 'rate limited'") < html.index("if (!item) try")
@@ -273,7 +277,7 @@ else {  // the page's own chatSend: one POST /api/ask, then whatever answer the 
 """
 
 
-def _site_answer(tmp_path, mode, payload, question):
+def _site_answer(tmp_path: Path, mode: str, payload: dict[str, Any], question: str) -> dict[str, Any]:
     """Runs the site's own live-answer JavaScript (static/site/index.html) on a payload and returns its result."""
     node = shutil.which("node")
     if node is None:
@@ -288,13 +292,13 @@ def _site_answer(tmp_path, mode, payload, question):
     return json.loads(run.stdout)
 
 
-def _pupil_payload(text, question):
+def _pupil_payload(text: str, question: str) -> dict[str, Any]:
     return {"question": question, "answer": text, "answer_source": "aggregate", "cited": [1, 2],
             "number_check": {"ok": True, "failures": []},
             "sources": [{"cite": "BAR B0 1000/1483, Nr. 1", "text": "Mädchen 47", "score": 0.9, "url": "u", "doc_id": "d1"}]}
 
 
-def test_live_pupil_totals_answer_is_shown_instead_of_a_canned_one(tmp_path):
+def test_live_pupil_totals_answer_is_shown_instead_of_a_canned_one(tmp_path: Path) -> None:
     """A daily-budget answer without Apertus is a code-computed total (render_pupil_totals): no "Result" heading, so
     the site must keep the returned text and its computed sum line, and must not swap in a demo answer."""
     from archai.qa import aggregate_pupils, render_pupil_totals
@@ -317,7 +321,7 @@ def test_live_pupil_totals_answer_is_shown_instead_of_a_canned_one(tmp_path):
     assert "Summe der oben aufgeführten eindeutigen Angaben: 47 + 60 = 107" in chat["full"]["answer"]
 
 
-def test_live_aggregate_answer_with_result_heading_still_narrows_to_the_result(tmp_path):
+def test_live_aggregate_answer_with_result_heading_still_narrows_to_the_result(tmp_path: Path) -> None:
     """The dataq engine writes "Result: …": that heading still selects the code-written result line, as before."""
     q = "How many schools were there in Lausanne in 1799?"
     text = ("Computed from the cited records, not stated in any single source.\nPlan: schools · places: lausanne · count\n\n"
@@ -326,7 +330,7 @@ def test_live_aggregate_answer_with_result_heading_still_narrows_to_the_result(t
     assert shown["ans"] == "Result: 11 schools"  # the boilerplate header is dropped, the result line kept
 
 
-def test_reply_with_no_answer_text_still_falls_back_to_a_stand_in(tmp_path):
+def test_reply_with_no_answer_text_still_falls_back_to_a_stand_in(tmp_path: Path) -> None:
     """A reply that carries no answer text at all cannot be shown, so the demo fallback still covers it."""
     q = "Wie viele Schülerinnen gab es total in Bern?"
     chat = _site_answer(tmp_path, "chatSend", {"answer": "", "answer_source": "aggregate"}, q)
