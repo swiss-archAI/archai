@@ -7,7 +7,9 @@ import json
 import random
 import re
 import threading
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
@@ -18,7 +20,7 @@ SEED = 1799
 
 
 # ---------------------------------------------------------------- 02 How it works: the run manifest, a real cleaning
-def pipeline():
+def pipeline() -> dict[str, Any]:
     return json.load(open(OUT / "run_manifest.json", encoding="utf-8"))
 
 
@@ -30,7 +32,7 @@ MARKUP = [(re.compile(r"#\s*([^#]+?)\s*##"), "uncertain_reading §15", lambda m:
           (re.compile(r"\s*@\s*"), "line_break", lambda m: " ")]
 
 
-def morph(answers):
+def morph(answers: pd.DataFrame) -> dict[str, Any] | None:
     """One real answer, raw edition markup -> clean text, as tokens: {raw} or {raw, clean, ann}."""
     rows = answers[answers.text_raw.str.contains(r"#|°-°°|\|\|\[Seite|\$", regex=True, na=False)]
     rows = rows[rows.text_raw.str.len().between(80, 260) & ~rows.text_raw.str.contains(r"#\s*\$|\$\s*#", regex=True)]
@@ -58,7 +60,7 @@ def morph(answers):
 
 
 # ---------------------------------------------------------------- 03 Agent loop: one real trace
-def _excerpt(text, names, n=420):
+def _excerpt(text: str, names: list[str], n: int = 420) -> str:
     """The part of the record's text that holds the most of the names, at most n characters."""
     t = " ".join(text.split())
     best, at = -1, 0
@@ -73,7 +75,7 @@ def _excerpt(text, names, n=420):
     return out if at + n >= len(t) else out.rsplit(" ", 1)[0] + " …"
 
 
-def _segments(text, marks):
+def _segments(text: str, marks: list[tuple[str, str]]) -> list[list[str]]:
     """[text, kind] segments with each mark (place, person, qty, date) highlighted where it occurs."""
     spans = []
     for s, kind in marks:
@@ -88,7 +90,7 @@ def _segments(text, marks):
     return out + [[text[pos:], ""]]
 
 
-def _short(res):
+def _short(res: Any) -> str:
     if isinstance(res, list):
         if res and isinstance(res[0], dict) and "lat" in res[0]:
             p = res[0]
@@ -99,13 +101,13 @@ def _short(res):
     return str(res)[:40]
 
 
-def _grounded(t):
+def _grounded(t: dict[str, Any]) -> list[tuple[str, bool]]:
     """The trace's own validate step: [entity, grounded in the source]."""
     v = next((st["result"] for st in t["steps"] if st.get("step") == "validate"), [])
     return [(x["entity"], bool(x["grounded"])) for x in v if isinstance(x, dict)]
 
 
-def agent(records):
+def agent(records: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
     """A real Apertus agent-v4 trace, shown step by step: plan, five of its tool calls, the composed metadata, and the
     grounding check (which named entities are literally in the source: the unsupported ones are rejected)."""
     rows = [json.loads(line) for line in open(OUT / "agent_traces_v4_json.jsonl", encoding="utf-8")]
@@ -145,7 +147,7 @@ def agent(records):
             "ents": ents, "unsupported": sorted(unsup), **_loop_notes(t)}
 
 
-def _loop_notes(t):
+def _loop_notes(t: dict[str, Any]) -> dict[str, Any]:
     """What the trace says about the loop steps the page narrates: repairs, the follow-up round, the required tools."""
     calls = [st for st in t["steps"] if st["step"].startswith("call")]
     res = [c for st in calls for c in st.get("results") or [] if isinstance(st.get("results"), list)]
@@ -178,7 +180,7 @@ DEC_WORDS = [  # (word, correct meaning, three wrong ones, note); the context co
 ]
 
 
-def dec(answers, docs):
+def dec(answers: pd.DataFrame, docs: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     out = []
     for w, c, o, n in DEC_WORDS:
         rx = re.compile(rf"(?<!\w){re.escape(w)}(?!\w)")
@@ -204,7 +206,7 @@ ROUTE_QS = [  # (question, language, gold: dataset, section, task)
 ]
 
 
-def route_game(idx, metrics):
+def route_game(idx: qa.Index, metrics: dict[str, Any]) -> list[dict[str, Any]]:
     """The rules router's real output for each question (no model call), shown after the player routes it."""
     from . import dataq
     un = (metrics.get("qa_answer_check") or {}).get("unanswerable") or {}
@@ -223,7 +225,7 @@ def route_game(idx, metrics):
     return out
 
 
-def cal_game(idx, records):
+def cal_game(idx: qa.Index, records: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """Real passages with an answer that cites them: as written (the number check passes) or with one number changed
     (the number check, run here for real, blocks it). The player guesses which before the check runs."""
     rng = random.Random(SEED)
@@ -262,7 +264,7 @@ def cal_game(idx, records):
     return out
 
 
-def entity_rounds(records):
+def entity_rounds(records: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """Real Apertus outputs (agent traces): the names it gave for a record, and which ones are literally in the source.
     The unsupported ones are what the grounding check rejects; decoys from other sheets fill the round up."""
     rows = [json.loads(line) for line in open(OUT / "agent_traces_v4_json.jsonl", encoding="utf-8")]
@@ -293,7 +295,7 @@ def entity_rounds(records):
     return out
 
 
-def geo_rounds(game_round, records, docs, n=5):
+def geo_rounds(game_round: Callable[[str], dict[str, Any] | None], records: dict[str, dict[str, Any]], docs: dict[str, dict[str, Any]], n: int = 5) -> list[dict[str, Any]]:
     rng = random.Random(SEED)
     ids = sorted(rid for rid, r in records.items() if r.get("dataset", "").startswith("stapfer"))
     out = []
@@ -322,14 +324,14 @@ _SIM = {"answers": None, "running": False}
 _LOCK = threading.Lock()
 
 
-def sim_answers(idx, use_llm=True):
+def sim_answers(idx: qa.Index, use_llm: bool = True) -> list[dict[str, Any]] | None:
     """The example questions through the real /api/ask path, once per server start (in the background)."""
     with _LOCK:
         if _SIM["answers"] is not None or _SIM["running"]:
             return _SIM["answers"]
         _SIM["running"] = True
 
-    def run():
+    def run() -> None:
         out = []
         for q in SIM_QS:
             try:
@@ -353,7 +355,7 @@ ONBOARD = "test-consultations-apertus"
 ONB_ROLES = ["id", "title", "text", "dates", "organisations", "url", "signature"]
 
 
-def onboard(dataset=ONBOARD):
+def onboard(dataset: str = ONBOARD) -> dict[str, Any] | None:
     """The onboarding run the Impact tab replays (archai.onboard, data/onboard/<id>/): the file, the stage timings, which
     column Apertus proposed for which role, what validation kept or rejected and why, and the comparison with the
     hand-built records."""
@@ -390,7 +392,7 @@ def onboard(dataset=ONBOARD):
 _CACHE = {}
 
 
-def build(idx, records, game_round, metrics):
+def build(idx: qa.Index, records: dict[str, dict[str, Any]], game_round: Callable[[str], dict[str, Any] | None], metrics: dict[str, Any]) -> dict[str, Any]:
     if "site" in _CACHE:
         return _CACHE["site"]
     answers = pd.read_parquet(OUT / "stapfer_answers.parquet", columns=["doc_id", "question_no", "text_raw", "text_clean"])

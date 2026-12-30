@@ -7,7 +7,7 @@ from .mysqldump import parse_values, table_columns, iter_inserts
 RAW = Path("data/raw"); INTERIM = Path("data/interim")
 
 
-def stapfer():
+def stapfer() -> dict[str, int]:
     with zipfile.ZipFile(RAW / "stapferappdb_final.sql.zip") as z:
         name = [n for n in z.namelist() if n.endswith(".sql")][0]
         sql = z.read(name).decode("utf-8", "replace")
@@ -22,7 +22,7 @@ def stapfer():
     return {t: len(r) for t, r in rows.items()}
 
 
-def consultations():
+def consultations() -> int:
     f = RAW / "Metadatenbank-Vernehmlassungen-OGD-V1-3.csv"
     df = pd.read_csv(f, sep=";", encoding="cp1252", dtype=str)
     short = ["nr", "typ", "titel", "departement", "departement_abk", "amt", "jahr", "frist_beginn",
@@ -36,13 +36,13 @@ def consultations():
 OLR_KEEP = {"tbs_vrzng_enht", "tbs_entrg_typ", "tbs_ablfr", "tbs_gsft_obj_bzhng_hrch"}
 
 
-def olr(limit_tables=OLR_KEEP):
+def olr(limit_tables: set[str] = OLR_KEEP) -> dict[str, int]:
     """Stream-inflate the 3.6 GB dump inside 02-OLR.zip; keep only the tables we use."""
     out = INTERIM / "olr"; out.mkdir(parents=True, exist_ok=True)
     f = open(RAW / "02-OLR.zip", "rb")
     hdr = f.read(30); nl, el = struct.unpack("<HH", hdr[26:30]); f.read(nl + el)
     dc = zlib.decompressobj(-15); buf = b""; cols = {}; cur = None; rows = {}; counts = {}
-    def flush(t):
+    def flush(t: str) -> None:
         if rows.get(t):
             part = counts.get(t, 0)
             pd.DataFrame(rows[t], columns=cols[t]).to_parquet(out / f"{t}.{part:04d}.parquet", index=False)

@@ -1,6 +1,7 @@
 """Stage 3: normalise Federal Consultations and link their archive references to OLR units of description."""
 import glob, json, re
 from pathlib import Path
+from typing import Any
 import pandas as pd
 
 I = Path("data/interim"); OUT = Path("data/out")
@@ -11,14 +12,14 @@ YEARS = re.compile(r"(\d{4})\s*-\s*(\d{4})\s*(?:\[|$)|,\s*(\d{4})\s*(?:\[|$)")
 OLR_URL = "https://www.recherche.bar.admin.ch/recherche/#/de/archiv/einheit/{}"
 
 
-def parse_date(s):
+def parse_date(s: object) -> str | None:
     if not s or not isinstance(s, str):
         return None
     m = re.match(r"(\d{1,2})\.(\d{1,2})\.(\d{4})", s.strip())
     return f"{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}" if m else None
 
 
-def parse_refs(block):
+def parse_refs(block: str | None) -> list[dict[str, Any]]:
     refs = []
     for line in (block or "").split("\n"):
         line = line.strip()
@@ -34,7 +35,7 @@ def parse_refs(block):
     return refs
 
 
-def olr_index(sigs):
+def olr_index(sigs: set[str]) -> pd.DataFrame:
     keep = []
     for f in sorted(glob.glob(str(I / "olr/tbs_vrzng_enht.*"))):
         v = pd.read_parquet(f)
@@ -45,7 +46,7 @@ def olr_index(sigs):
     return v.drop_duplicates("SGNTR_CD").set_index("SGNTR_CD")
 
 
-def hierarchy_titles(ids):
+def hierarchy_titles(ids: set[Any]) -> dict[Any, list[dict[str, Any]]]:
     """Resolve the archive-plan path (fonds -> series -> dossier) for each unit via HRCH_PFAD."""
     hr = pd.concat(pd.read_parquet(f, columns=["GSFT_OBJ_2_ID", "HRCH_PFAD"]) for f in sorted(glob.glob(str(I / "olr/tbs_gsft_obj_bzhng_hrch.*"))))
     hr = hr[hr.GSFT_OBJ_2_ID.isin(ids)].drop_duplicates("GSFT_OBJ_2_ID")
@@ -59,7 +60,7 @@ def hierarchy_titles(ids):
     return {k: [{"id": p, "signature": titles[p][0], "title": titles[p][1]} for p in v if p in titles] for k, v in paths.items()}
 
 
-def run():
+def run() -> dict[str, int]:
     OUT.mkdir(parents=True, exist_ok=True)
     c = pd.read_parquet(I / "consultations.parquet")
     c["refs"] = c.archivunterlagen.map(parse_refs)

@@ -17,12 +17,12 @@ import sys
 ID_RE = re.compile(r'^[ \t]*id[ \t]*=[ \t]*"([^"]+)"', re.M)
 
 
-def content_id(text):
+def content_id(text: str) -> str:
     match = ID_RE.search(text)
     return match.group(1) if match else ""
 
 
-def resolve(path, slug, name):
+def resolve(path: str, slug: str, name: str) -> int:
     toml_path = pathlib.Path(path)
     text = toml_path.read_text(encoding="utf-8")
     if content_id(text):
@@ -49,7 +49,7 @@ def resolve(path, slug, name):
     return 0
 
 
-def save(target_path, deployed_path):
+def save(target_path: str, deployed_path: str) -> int:
     target = pathlib.Path(target_path)
     text = target.read_text(encoding="utf-8")
     existing = content_id(text)
@@ -66,7 +66,7 @@ def save(target_path, deployed_path):
     return 0
 
 
-def main(argv):
+def main(argv: list[str]) -> int:
     if len(argv) == 5 and argv[1] == "resolve":
         return resolve(argv[2], argv[3], argv[4])
     if len(argv) == 4 and argv[1] == "save":

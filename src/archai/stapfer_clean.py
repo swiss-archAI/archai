@@ -5,6 +5,7 @@ found in the open-data package); the raw text is always kept next to the cleaned
 """
 import json, re
 from pathlib import Path
+from typing import Any
 import pandas as pd
 
 S = Path("data/interim/stapfer"); OUT = Path("data/out")
@@ -32,7 +33,7 @@ def balance_errors(text: str) -> int:
     return errs
 
 
-def clean(raw: str):
+def clean(raw: str | None) -> tuple[str | None, list[dict[str, Any]], dict[str, int]]:
     if raw is None:
         return None, [], {"uncertain": 0, "dashes": 0, "errors": 0}
     t = raw; ann = []
@@ -63,7 +64,7 @@ def clean(raw: str):
     return t, ann, {"uncertain": uncertain, "dashes": dashes, "errors": errors}
 
 
-def assign_pages(answers):
+def assign_pages(answers: pd.DataFrame) -> pd.DataFrame:
     """page_start/page_end per answer from the transcription page markers ([Seite N]), walking each sheet in questionnaire order."""
     answers = answers.sort_values(["doc_id", "question_no"], kind="stable")
     start, end, cur, doc = [], [], 1, None
@@ -78,7 +79,7 @@ def assign_pages(answers):
     return answers.assign(page_start=start, page_end=end)
 
 
-def doc_quality(a, head_q):
+def doc_quality(a: pd.DataFrame, head_q: dict[str, int]) -> dict[str, int]:
     """Per-sheet counts. The same answer text is often stored under several sub-questions: count each text once."""
     u = a.drop_duplicates("text_raw")
     return {"uncertain_readings": int(u.uncertain_readings.sum()) + head_q["uncertain"],
@@ -87,7 +88,7 @@ def doc_quality(a, head_q):
             "pages": int(a.page_end.max()) if len(a) else 0}
 
 
-def reclean():
+def reclean() -> tuple[int, int]:
     """Re-derive all cleaned fields from text_raw already in data/out (no raw dumps needed); keeps every other field."""
     a = pd.read_parquet(OUT / "stapfer_answers.parquet")
     res = [clean(t if isinstance(t, str) else None) for t in a.text_raw]
@@ -111,7 +112,7 @@ def reclean():
     return len(docs), len(a)
 
 
-def lv03_to_wgs84(e, n):
+def lv03_to_wgs84(e: Any, n: Any) -> tuple[float | None, float | None]:
     """swisstopo approximate formula (accuracy ~1 m)."""
     try:
         y = (float(e) - 600000) / 1e6; x = (float(n) - 200000) / 1e6
@@ -124,11 +125,11 @@ def lv03_to_wgs84(e, n):
     return round(lat * 100 / 36, 6), round(lon * 100 / 36, 6)
 
 
-def load(t):
+def load(t: str) -> pd.DataFrame:
     return pd.read_parquet(S / f"{t}.parquet")
 
 
-def run():
+def run() -> tuple[int, int]:
     OUT.mkdir(parents=True, exist_ok=True)
     tr, an, fr = load("t_transkription"), load("t_antwort"), load("t_frage")
     sch, ort = load("t_schule"), load("t_ort")
@@ -211,13 +212,13 @@ DE = set("der die das und ist ein eine den dem von zu schule nicht".split())
 IT = set("il della di che per scuola sono".split())
 
 
-def guess_lang(t):
+def guess_lang(t: str | None) -> str | None:
     w = re.findall(r"[a-zäöüéèàç]+", (t or "").lower())
     sc = {"de": sum(x in DE for x in w), "fr": sum(x in FR for x in w), "it": sum(x in IT for x in w)}
     return max(sc, key=sc.get) if max(sc.values()) else None
 
 
-def write_jsonl(p, rows):
+def write_jsonl(p: str | Path, rows: list[dict[str, Any]]) -> None:
     with open(p, "w", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False, default=str) + "\n")

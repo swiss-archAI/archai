@@ -17,7 +17,9 @@ Stages, outputs in data/onboard/<id>/ (each stage re-runnable; a manifest record
  6 enrich     optional: Apertus title/summary/topics on N records; entities not in the source text are rejected
  7 validate   export.validate; invalid records quarantined; report.json with coverage and every decision"""
 import argparse, csv, datetime as dt, hashlib, io, json, os, re, sys, time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 import pandas as pd
 from . import llm, tools as T
 from .export import validate, SCHEMA_VERSION
@@ -29,7 +31,7 @@ NOW_YEAR = dt.date.today().year
 
 
 # ---------- 1 acquire ----------
-def read_table(path):
+def read_table(path: str | Path) -> tuple[pd.DataFrame, dict[str, Any]]:
     p = Path(path); raw = p.read_bytes(); ext = p.suffix.lower()
     meta = {"file": p.name, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
     if ext in (".xlsx", ".xls"):
@@ -63,7 +65,7 @@ SIG_RX = re.compile(r"^[A-Z]\d[\w.\-]*#\d{4}/\d+#[\w.\-]+\*?$|BAR\s+B0")
 YEAR_RX = re.compile(r"^(1[0-9]|20)\d\d$")
 
 
-def _date_iso(v):
+def _date_iso(v: str | None) -> str | None:
     v = (v or "").strip()
     if not v:
         return None
@@ -79,7 +81,7 @@ def _date_iso(v):
     return d[0]["iso"] if d else None
 
 
-def profile(df):
+def profile(df: pd.DataFrame) -> list[dict[str, Any]]:
     cols = []
     for c in df.columns:
         s = df[c].astype(str).str.strip(); nn = s[s != ""]
@@ -120,7 +122,7 @@ NAME_HINTS = {"title": r"titel|title|titre|bezeichnung|name$|objekt|subject", "t
               "organisations": r"department|departement|amt\b|office|organi|institution|behörde|verband", "url": r"url|link|href"}
 
 
-def heuristic_mapping(prof):
+def heuristic_mapping(prof: list[dict[str, Any]]) -> dict[str, Any]:
     by = {c["name"]: c for c in prof}
     pick = lambda rx, filt=lambda c: True: [c["name"] for c in prof if re.search(rx, c["name"], re.I) and filt(c)]
     ids = [c["name"] for c in prof if "unique_id" in c["roles"] and "long_text" not in c["roles"]]
@@ -141,7 +143,7 @@ def heuristic_mapping(prof):
     return m
 
 
-def coord_columns(prof):
+def coord_columns(prof: list[dict[str, Any]]) -> dict[str, str] | None:
     r = {role: c["name"] for c in prof for role in c["roles"] if role.startswith(("wgs84", "lv03", "lv95"))}
     for sys_, (e, n) in {"wgs84": ("wgs84_lon", "wgs84_lat"), "lv95": ("lv95_east", "lv95_north"), "lv03": ("lv03_east", "lv03_north")}.items():
         if e in r and n in r:
@@ -164,17 +166,17 @@ Reply with JSON only:
 Use only column names from the list."""
 
 
-def apertus_mapping(prof, desc):
+def apertus_mapping(prof: list[dict[str, Any]], desc: str | None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     lines = "\n".join(f"- {c['name']} | {c['empty_rate']} | {c['distinct']} | {','.join(c['roles']) or '-'} | {' ¦ '.join(c['samples'])[:160]}" for c in prof)
     obj, meta = llm.chat_json(MAP_PROMPT.format(desc=desc or "unknown", cols=lines), schema={"title": list, "text": list, "dates": list}, max_tokens=500)
     return obj, meta
 
 
-def validate_mapping(m, df, prof, source):
+def validate_mapping(m: dict[str, Any], df: pd.DataFrame, prof: list[dict[str, Any]], source: str) -> dict[str, Any]:
     """Check every proposed column against the data; drop what fails and say why."""
     cols, by, notes = set(df.columns), {c["name"]: c for c in prof}, []
     out = {"source": source}
-    def keep(role, names, test=None, why=""):
+    def keep(role: str, names: Any, test: Callable[[dict[str, Any]], bool] | None = None, why: str = "") -> list[str]:
         good = []
         for n in names if isinstance(names, list) else [names]:
             if not isinstance(n, str) or not n:
@@ -205,7 +207,7 @@ def validate_mapping(m, df, prof, source):
     return out
 
 
-def build_mapping(df, prof, desc, use_llm=True):
+def build_mapping(df: pd.DataFrame, prof: list[dict[str, Any]], desc: str | None, use_llm: bool = True) -> tuple[dict[str, Any], dict[str, Any] | None]:
     heur = validate_mapping(heuristic_mapping(prof), df, prof, "heuristic")
     if not use_llm:
         return heur, None
@@ -227,7 +229,7 @@ def build_mapping(df, prof, desc, use_llm=True):
 _GAZ = None
 
 
-def gazetteer():
+def gazetteer() -> dict[str, dict[str, Any]]:
     """Place names -> coordinates from the Stapfer places in data/out (1799 names and today's municipalities)."""
     global _GAZ
     if _GAZ is None:
@@ -242,7 +244,7 @@ def gazetteer():
     return _GAZ
 
 
-def _coords(row, c):
+def _coords(row: dict[str, Any], c: dict[str, Any]) -> tuple[float, float] | None:
     try:
         e, n = float(str(row[c["east"]]).replace("'", "")), float(str(row[c["north"]]).replace("'", ""))
     except (ValueError, KeyError):
@@ -255,7 +257,7 @@ def _coords(row, c):
     return (lat, lon) if lat else None
 
 
-def _split(v):
+def _split(v: str | None) -> list[str]:
     v = (v or "").strip()
     if v.startswith("["):
         try:
@@ -265,7 +267,7 @@ def _split(v):
     return [x.strip() for x in re.split(r"\s*[;|]\s*", v) if x.strip()]
 
 
-def to_record(i, row, m, ds, src):
+def to_record(i: int, row: dict[str, Any], m: dict[str, Any], ds: str, src: dict[str, Any]) -> dict[str, Any]:
     g = lambda c: str(row.get(c, "") or "").strip()
     rid = f"{ds}:{g(m['id']) or i}" if m["id"] else f"{ds}:row{i + 1}"
     title = " – ".join(filter(None, (g(c) for c in m["title"]))) or rid
@@ -314,9 +316,9 @@ PII = {"email": re.compile(r"[\w.+-]+@[\w-]+\.[\w.]{2,}"),
 BIRTH = re.compile(r"geburt|birth|naissance|nascita|geb\.?$|jahrgang", re.I)
 
 
-def privacy(rec, m, mask):
+def privacy(rec: dict[str, Any], m: dict[str, Any], mask: bool) -> dict[str, Any]:
     flags = {}
-    def scan(t):
+    def scan(t: str) -> str:
         for k, rx in PII.items():
             n = len(rx.findall(t or ""))
             if n:
@@ -331,7 +333,7 @@ def privacy(rec, m, mask):
         if y > NOW_YEAR - 30:
             flags["within_30_year_protection_period"] = 1  # BGA Art. 9: check access status before publishing
     if mask and any(k in flags for k in PII):
-        def red(t):
+        def red(t: str) -> str:
             for k, rx in PII.items():
                 t = rx.sub(f"[REDACTED:{k}]", t)
             return t
@@ -350,7 +352,7 @@ Record:
 {text}"""
 
 
-def enrich(rec):
+def enrich(rec: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     body = (rec["title"] + "\n" + rec["text"])[:1500]
     obj, meta = llm.chat_json(ENRICH.format(text=body), schema={"title": str, "summary_en": str, "topics": list}, max_tokens=300)
     if not obj:
@@ -365,16 +367,16 @@ def enrich(rec):
 
 
 # ---------- run ----------
-def _sha(o):
+def _sha(o: Any) -> str:
     return hashlib.sha256(json.dumps(o, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def run(path=None, ds=None, source_url=None, licence=None, desc=None, mask=False, n_enrich=0, publish=False, start="acquire", use_llm=True):
+def run(path: str | None = None, ds: str | None = None, source_url: str | None = None, licence: str | None = None, desc: str | None = None, mask: bool = False, n_enrich: int = 0, publish: bool = False, start: str = "acquire", use_llm: bool = True) -> dict[str, Any]:
     out = BASE / ds; out.mkdir(parents=True, exist_ok=True)
     mf = out / "manifest.json"
     man = json.loads(mf.read_text()) if mf.exists() and start != "acquire" else {"dataset": ds, "stages": []}
     t0 = time.time()
-    def stage(name, **kw):
+    def stage(name: str, **kw: Any) -> None:
         man["stages"].append({"stage": name, "seconds": round(time.time() - t0, 2), **kw}); mf.write_text(json.dumps(man, indent=1, ensure_ascii=False))
     if start == "acquire":
         if not (path and source_url and licence):
@@ -427,7 +429,7 @@ def run(path=None, ds=None, source_url=None, licence=None, desc=None, mask=False
     return report
 
 
-def compare(ds, reference, prefix):
+def compare(ds: str, reference: str, prefix: str) -> dict[str, Any]:
     """Field agreement of an onboarded dataset with records built by hand-written code (same rows, same ids)."""
     ref = {r["record_id"]: r for r in map(json.loads, open(reference, encoding="utf-8")) if r["record_id"].startswith(prefix)}
     got = [json.loads(l) for l in open(BASE / ds / "records.jsonl", encoding="utf-8")]
@@ -448,7 +450,7 @@ def compare(ds, reference, prefix):
     return rep
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("file", nargs="?"); ap.add_argument("--id", required=True)
     ap.add_argument("--source-url"); ap.add_argument("--licence"); ap.add_argument("--description")
