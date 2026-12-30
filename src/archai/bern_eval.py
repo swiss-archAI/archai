@@ -4,6 +4,7 @@ answers to one question, each Bern row is paired with its most similar answer. T
 in UPPERCASE and keeps page markers / HTML entities, so both sides are normalised before comparison."""
 import difflib, html, json, re, unicodedata
 from pathlib import Path
+from typing import Any
 import pandas as pd
 
 REF = Path("data/raw/bern/export_antworten.xlsx")
@@ -11,13 +12,13 @@ OUT = Path("data/out")
 DOC_LEVEL = ("Unterschrift", "Schlussbemerkungen des Schreibers", "Fliesstextantwort")
 
 
-def norm(s):
+def norm(s: Any) -> str:
     s = html.unescape(unicodedata.normalize("NFC", "" if s is None or s != s else str(s))).lower()
     s = re.sub(r"\|\|?\[seite \d+\]|\[…\]|\[\.\.\.\]|[—–-]", " ", s)
     return re.sub(r"\s+", " ", s).strip()
 
 
-def run():
+def run() -> dict[str, Any] | None:
     if not REF.exists():
         return None
     b = pd.read_excel(REF)

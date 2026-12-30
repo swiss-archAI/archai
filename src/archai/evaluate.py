@@ -1,22 +1,23 @@
 """Stage 6: metrics report. Every number states its scope; nothing is an 'overall accuracy'."""
 import json, re, time, unicodedata
 from pathlib import Path
+from typing import Any
 import pandas as pd
 
 OUT = Path("data/out")
 
 
-def norm(s):
+def norm(s: Any) -> list[str]:
     s = unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z ]", " ", s).split()
 
 
-def found_in(entity, text_tokens):
+def found_in(entity: Any, text_tokens: set[str]) -> bool:
     toks = [t for t in norm(entity) if len(t) > 2]
     return bool(toks) and all(t in text_tokens for t in toks)
 
 
-def stapfer_metrics():
+def stapfer_metrics() -> dict[str, Any]:
     docs = [json.loads(l) for l in open(OUT / "stapfer_documents.jsonl", encoding="utf-8")]
     a = pd.read_parquet(OUT / "stapfer_answers.parquet", columns=["text_raw", "text_clean", "markup_errors", "uncertain_readings", "dash_marks", "page_start"])
     leftover = a.text_clean.dropna().str.contains(r"[@$¢€¦£¥]|°°|##").sum()
@@ -44,7 +45,7 @@ def stapfer_metrics():
     }
 
 
-def bias_metrics(threshold=0.10):
+def bias_metrics(threshold: float = 0.10) -> dict[str, Any]:
     """Bias-aware preprocessing check: does each extraction step work equally well for every source language? Rates are
     per Stapfer sheet; a gap above `threshold` between German and French is flagged. "before_fix" are the rates of the
     German-only extractor (October 2026), kept for transparency."""
@@ -79,7 +80,7 @@ def bias_metrics(threshold=0.10):
     return out
 
 
-def link_metrics():
+def link_metrics() -> dict[str, Any]:
     s = json.load(open(OUT / "link_stats.json"))
     recs = [json.loads(l) for l in open(OUT / "consultations.jsonl", encoding="utf-8")]
     s.update({"scope": "Federal Consultations 1960-1991 x OLR archive database (exact signature match)",
@@ -91,7 +92,7 @@ def link_metrics():
     return s
 
 
-def apertus_metrics(p=OUT / "apertus_enrichment.jsonl"):
+def apertus_metrics(p: Path = OUT / "apertus_enrichment.jsonl") -> dict[str, Any] | None:
     if not p.exists():
         return None
     from .enrich import enrich_doc  # noqa: F401  (same truncation rule)
@@ -132,7 +133,7 @@ def apertus_metrics(p=OUT / "apertus_enrichment.jsonl"):
     }
 
 
-def runtime():
+def runtime() -> dict[str, float]:
     import subprocess, sys
     t = {}
     for mod in ["archai.stapfer_clean", "archai.link"]:
@@ -141,7 +142,7 @@ def runtime():
     return t
 
 
-def agent_metrics(p=OUT / "agent_traces.jsonl", version=None, note=None):
+def agent_metrics(p: Path = OUT / "agent_traces.jsonl", version: str | None = None, note: str | None = None) -> dict[str, Any] | None:
     if not p.exists():
         return None
     rows = [json.loads(l) for l in open(p, encoding="utf-8")]
@@ -175,7 +176,7 @@ def agent_metrics(p=OUT / "agent_traces.jsonl", version=None, note=None):
     }
 
 
-def loop_metrics(rows):
+def loop_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
     L = [r["loop"] for r in rows]
     per_step = [c for x in L for c in x["calls_per_step"]]
     return {"loop_steps_mean": round(sum(x["steps"] for x in L) / len(L), 2),
@@ -195,12 +196,12 @@ def loop_metrics(rows):
                                "missing runs anyway (origin baseline). planner_recall_of_required_tools counts after that feedback round."}
 
 
-def export_metrics():
+def export_metrics() -> dict[str, Any] | None:
     p = OUT / "export_stats.json"
     return dict(json.load(open(p)), scope="unified records.jsonl (Stapfer documents + consultations)") if p.exists() else None
 
 
-def main(with_runtime=False):
+def main(with_runtime: bool = False) -> dict[str, Any]:
     from . import bern_eval
     bern = bern_eval.run()
     if bern is None and (OUT / "bern_eval.json").exists():  # reference xlsx not present: keep the last measured comparison

@@ -4,6 +4,7 @@ Retries with backoff, JSON repair, schema checks, and a circuit breaker: once th
 callers get None and the pipeline falls back to deterministic-only output instead of crashing."""
 import json, os, re, time, urllib.error, urllib.request
 from pathlib import Path
+from typing import Any
 
 _ENV = Path(os.environ.get("ARCHAI_ENV", Path.home() / ".config/archai/apertus.env"))
 if _ENV.exists():  # secrets live outside the repo; real env vars win
@@ -21,7 +22,7 @@ MAX_CONSECUTIVE_FAILS = 3
 on_call = None  # optional hook before each endpoint request; may raise to block the call (web app daily budget)
 
 
-def available(timeout=5):
+def available(timeout: int | float = 5) -> bool:
     try:
         req = urllib.request.Request(BASE + "/models", headers={"Authorization": f"Bearer {KEY}"})
         with urllib.request.urlopen(req, timeout=timeout):
@@ -30,7 +31,7 @@ def available(timeout=5):
         return False
 
 
-def extract_json(s):
+def extract_json(s: str | None) -> dict[str, Any] | None:
     """Parse the first balanced JSON object in s (handles ```json fences and trailing chatter)."""
     if not s:
         return None
@@ -60,7 +61,7 @@ def extract_json(s):
     return None
 
 
-def check_schema(obj, schema):
+def check_schema(obj: dict[str, Any], schema: dict[str, Any]) -> list[str]:
     """schema: {key: type or tuple of types}. Coerces str->[str] for list fields, drops wrong types. Returns problems."""
     problems = []
     for k, t in schema.items():
@@ -74,7 +75,7 @@ def check_schema(obj, schema):
     return problems
 
 
-def _post(body):
+def _post(body: dict[str, Any]) -> dict[str, Any]:
     if on_call is not None:
         on_call()
     req = urllib.request.Request(BASE + "/chat/completions", json.dumps(body).encode(),
@@ -83,7 +84,7 @@ def _post(body):
         return json.load(r)
 
 
-def chat_json(prompt, schema=None, max_tokens=400, retries=3, temperature=0.0):
+def chat_json(prompt: str, schema: dict[str, Any] | None = None, max_tokens: int = 400, retries: int = 3, temperature: float = 0.0) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """Returns (obj or None, meta). meta records attempts, seconds, usage, errors — written into traces."""
     meta = {"model": MODEL, "attempts": 0, "errors": [], "seconds": 0.0}
     if _fails["n"] >= MAX_CONSECUTIVE_FAILS:
@@ -115,7 +116,7 @@ def chat_json(prompt, schema=None, max_tokens=400, retries=3, temperature=0.0):
     return None, meta
 
 
-def chat_tools(messages, tools, max_tokens=400, retries=3):
+def chat_tools(messages: list[dict[str, Any]], tools: list[dict[str, Any]], max_tokens: int = 400, retries: int = 3) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """Native (OpenAI-style) tool calling. Returns (assistant message or None, meta). meta["tools_unsupported"] is set
     when the endpoint rejects the tools parameter (e.g. a llama.cpp server without a tool template): use the JSON protocol."""
     meta = {"model": MODEL, "attempts": 0, "errors": []}
@@ -145,7 +146,7 @@ def chat_tools(messages, tools, max_tokens=400, retries=3):
     return None, meta
 
 
-def token_confidence(logprobs):
+def token_confidence(logprobs: dict[str, Any] | None) -> dict[str, Any] | None:
     """Summaries of the final layer's token probabilities (softmax of the logits) for one generated answer."""
     import math
     toks = (logprobs or {}).get("content") or []
@@ -167,7 +168,7 @@ def token_confidence(logprobs):
             "min_number_prob": round(min(num), 4) if num else None, "min_citation_prob": round(min(cite), 4) if cite else None}
 
 
-def chat_text(prompt, max_tokens=300, retries=3, logprobs=False):
+def chat_text(prompt: str, max_tokens: int = 300, retries: int = 3, logprobs: bool = False) -> tuple[str | None, dict[str, Any]]:
     meta = {"model": MODEL, "attempts": 0, "errors": []}
     if _fails["n"] >= MAX_CONSECUTIVE_FAILS:
         meta["errors"].append("circuit_open"); return None, meta

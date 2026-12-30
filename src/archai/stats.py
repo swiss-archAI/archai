@@ -21,7 +21,9 @@ Every response states the corpus it read and the exact scope it counted (:func:`
 figure cannot be mistaken for the per-place aggregate the /api/ask path produces.
 """
 import atexit, re, shutil, tempfile, threading
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 import duckdb
 
 OUT = Path("data/out")  # the application's data convention (qa.py, evaluate.py, app.py)
@@ -56,7 +58,7 @@ class NotReadOnly(RuntimeError):
     """A statement other than SELECT/WITH was handed to the corpus connection (COPY ... TO writes files)."""
 
 
-def corpus_path(corpus=None):
+def corpus_path(corpus: str | Path | None = None) -> Path:
     """The corpus parquet, or CorpusMissing when the application's data file is absent (never a silent zero)."""
     path = Path(corpus or CORPUS)
     if not path.is_file():
@@ -64,7 +66,7 @@ def corpus_path(corpus=None):
     return path
 
 
-def _catalog():
+def _catalog() -> Path:
     """An empty DuckDB catalog outside the repository, created once so the corpus connection can be read-only.
 
     Read-only mode needs a database file to attach to, and DuckDB will not open one in memory that way. The
@@ -80,13 +82,13 @@ def _catalog():
         return _CATALOG["path"]
 
 
-def connect(corpus=None):
+def connect(corpus: str | Path | None = None) -> duckdb.DuckDBPyConnection:
     """Read-only DuckDB connection that scans the corpus parquet in place (see the module docstring)."""
     corpus_path(corpus)
     return duckdb.connect(str(_catalog()), read_only=True)
 
 
-def execute(con, sql, params=()):
+def execute(con: duckdb.DuckDBPyConnection, sql: str, params: Sequence[Any] = ()) -> duckdb.DuckDBPyConnection:
     """Run one statement. SELECT/WITH only: read-only mode guards the catalog, this guards the filesystem."""
     head = sql.strip().split(None, 1)[0].lower()
     if head not in ("select", "with"):
@@ -94,17 +96,17 @@ def execute(con, sql, params=()):
     return con.execute(sql, list(params))
 
 
-def _rows(con, sql, params=()):
+def _rows(con: duckdb.DuckDBPyConnection, sql: str, params: Sequence[Any] = ()) -> list[dict[str, Any]]:
     cur = execute(con, sql, params)
     cols = [d[0] for d in cur.description]
     return [dict(zip(cols, row, strict=True)) for row in cur.fetchall()]
 
 
-def _one(con, sql, params=()):
+def _one(con: duckdb.DuckDBPyConnection, sql: str, params: Sequence[Any] = ()) -> dict[str, Any]:
     return _rows(con, sql, params)[0]
 
 
-def _filter(section=None, page=None):
+def _filter(section: str | None = None, page: int | None = None) -> tuple[str, list[Any]]:
     """WHERE fragment plus parameters for the slice the scope covers; an answer spanning pages 2-3 is on both."""
     conds, params = [], []
     if section is not None:
@@ -116,7 +118,7 @@ def _filter(section=None, page=None):
     return (f" where {' and '.join(conds)}" if conds else ""), params
 
 
-def aggregate_sql(query="all", where=""):
+def aggregate_sql(query: str = "all", where: str = "") -> dict[str, str]:
     """The SQL behind every aggregate block, as ``{"block" or "block.part": statement}``.
 
     Each statement is a plain SELECT whose first bound parameter is the corpus parquet path, followed by the
@@ -159,7 +161,7 @@ def aggregate_sql(query="all", where=""):
     return out
 
 
-def _blocks(con, path, where, params, query):
+def _blocks(con: duckdb.DuckDBPyConnection, path: Path, where: str, params: Sequence[Any], query: str) -> dict[str, Any]:
     """The requested aggregates, each computed by DuckDB over the parquet (no rows are fetched to count them)."""
     p, sql, out = [str(path), *params], aggregate_sql(query, where), {}
     if "sections" in sql:
@@ -179,7 +181,7 @@ def _blocks(con, path, where, params, query):
     return out
 
 
-def _scope(counted, total, section, page):
+def _scope(counted: int, total: int, section: str | None, page: int | None) -> dict[str, Any]:
     """The sentence and filter record that say which rows a response covers."""
     filters = {"section": section, "page": page}
     if section is None and page is None:
@@ -191,7 +193,7 @@ def _scope(counted, total, section, page):
     return {"rows_counted": counted, "rows_in_corpus": total, "filters": filters, "description": text}
 
 
-def summary(query="all", section=None, page=None, corpus=None):
+def summary(query: str = "all", section: str | None = None, page: int | None = None, corpus: str | Path | None = None) -> dict[str, Any]:
     """Answer one aggregate over the corpus (or a section/page slice) with SQL, and state the scope it counted.
 
     Returns ``{"corpus": ..., "scope": ..., "query": ..., "blocks": {...}}``. Raises UnsupportedQuery,

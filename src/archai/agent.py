@@ -7,7 +7,9 @@
 4. compose:  Apertus writes metadata from the record + tool results only.
 5. validate: deterministic grounding check; ungrounded entities are rejected in export."""
 import json, random, time, concurrent.futures as cf
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 from . import tools as T, llm
 
 OUT = Path("data/out")
@@ -36,7 +38,7 @@ Tool results:
 SCHEMA = {"title": str, "summary_en": str, "persons": list, "places": list, "topics": list, "legibility": str}
 
 
-def baseline_calls(kind, meta):
+def baseline_calls(kind: str, meta: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     if kind == "stapfer":
         calls = [("normalize_dates", {"text": "$TEXT"}), ("extract_quantities", {"text": "$TEXT"})]
         calls += [("lookup_place", {"name": p}) for p in meta.get("place_names", [])[:2]]
@@ -50,7 +52,7 @@ def baseline_calls(kind, meta):
 TEXT_TOOLS = {"normalize_dates", "extract_quantities", "clean_markup", "verify_in_source"}
 
 
-def _exec(name, args, text):
+def _exec(name: str, args: Any, text: str) -> dict[str, Any]:
     args = {k: (text if v == "$TEXT" else v) for k, v in (args or {}).items()} if isinstance(args, dict) else {}
     if name in TEXT_TOOLS:  # deterministic repair: text tools always read the record itself
         args = {k: v for k, v in args.items() if k in ("entities", "default_year")}
@@ -62,7 +64,7 @@ def _exec(name, args, text):
         return {"tool": name, "args": short, "error": f"{type(e).__name__}: {e}"}
 
 
-def run_record(rec_id, kind, text, meta, max_chars=1500):
+def run_record(rec_id: str, kind: str, text: str, meta: dict[str, Any], max_chars: int = 1500) -> dict[str, Any]:
     text = text[:max_chars]; t0 = time.time()
     tr = {"record": rec_id, "kind": kind, "model": llm.MODEL, "prompt_version": PROMPT_VERSION, "steps": []}
     plan, m = llm.chat_json(PLAN.format(catalog=CATALOG, kind=kind, text=text), max_tokens=500)
@@ -112,7 +114,7 @@ TEXT_BOUND = {"normalize_dates", "extract_quantities", "clean_markup"}  # always
 _JT = {str: "string", int: "integer", float: "number", list: "array", bool: "boolean"}
 
 
-def tool_specs():
+def tool_specs() -> list[dict[str, Any]]:
     """JSON-schema tool specs generated from the Python signatures in tools.py."""
     specs = []
     for name, (fn, desc) in T.TOOLS.items():
@@ -135,11 +137,11 @@ def tool_specs():
 SPECS = None
 
 
-def _params(name):
+def _params(name: str) -> dict[str, Any]:
     return {s["function"]["name"]: s["function"]["parameters"] for s in (SPECS or tool_specs())}[name]
 
 
-def repair_args(name, args):
+def repair_args(name: str, args: Any) -> tuple[dict[str, Any] | None, list[str], str | None]:
     """Map near-miss argument names onto the schema; returns (args, repairs, error)."""
     if name not in T.TOOLS:
         return None, [], f"unknown tool '{name}'; available: {', '.join(T.TOOLS)}"
@@ -175,7 +177,7 @@ def repair_args(name, args):
     return out, repairs, None
 
 
-def _run_tool(name, args, text):
+def _run_tool(name: str, args: dict[str, Any], text: str) -> dict[str, Any]:
     a = dict(args)
     if name in TEXT_BOUND or name == "verify_in_source":
         a["text"] = text
@@ -200,7 +202,7 @@ Record ({kind}):
 {text}{history}"""
 
 
-def run_record_v4(rec_id, kind, text, meta, max_chars=1500, mode="json"):
+def run_record_v4(rec_id: str, kind: str, text: str, meta: dict[str, Any], max_chars: int = 1500, mode: str = "json") -> dict[str, Any]:
     """mode "json" (default): tool schemas in the prompt, the model may batch calls; "native": the gateway's tools API, which
     returns one call per turn on this gateway (see data/out/tool_bench.json)."""
     global SPECS
@@ -264,7 +266,7 @@ def run_record_v4(rec_id, kind, text, meta, max_chars=1500, mode="json"):
             stats["repairs"] += rep
             prepared.append((name, a, cid, err, rep))
         n_calls += len(prepared)
-        def ex(p):
+        def ex(p: tuple[str, dict[str, Any] | None, Any, str | None, list[str]]) -> dict[str, Any]:
             name, a, cid, err, rep = p
             if err:
                 return {"error": err}
@@ -328,7 +330,7 @@ def run_record_v4(rec_id, kind, text, meta, max_chars=1500, mode="json"):
     return tr
 
 
-def jobs(n, seed=11):
+def jobs(n: int, seed: int = 11) -> Iterator[tuple[str, str, str, dict[str, Any]]]:
     docs = [json.loads(l) for l in open(OUT / "stapfer_documents.jsonl", encoding="utf-8")]
     cons = [json.loads(l) for l in open(OUT / "consultations.jsonl", encoding="utf-8")]
     rnd = random.Random(seed)
@@ -342,7 +344,7 @@ def jobs(n, seed=11):
                {"signatures": [a["signature"] for a in c["archive_refs"] if a.get("signature")]})
 
 
-def main(n=9, workers=4, seed=11, version=None, out=None, mode="json"):
+def main(n: int = 9, workers: int = 4, seed: int = 11, version: str | None = None, out: str | None = None, mode: str = "json") -> None:
     version = version or PROMPT_VERSION_V4
     run = run_record_v4 if version == PROMPT_VERSION_V4 else run_record
     out = Path(out) if out else OUT / "agent_traces.jsonl"

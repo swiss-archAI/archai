@@ -41,8 +41,10 @@ Superset queries it without depending on this repository's working directory. Th
 name in the same directory and moved into place, so a failed build never replaces a working file.
 """
 import argparse, json, os, sys
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 import duckdb
 from archai import stats
 
@@ -84,7 +86,7 @@ union all select 'margin notes', with_margin_notes, answers, round(100.0 * with_
 union all select 'editor comments', with_editor_comments, answers, round(100.0 * with_editor_comments / answers, 2) from markup"""
 
 
-def connect(db=None, read_only=True):
+def connect(db: str | Path | None = None, read_only: bool = True) -> duckdb.DuckDBPyConnection:
     """Open the datasource file; read-only by default so querying it never writes a WAL next to it."""
     path = Path(db or DEFAULT_DB)
     if not path.is_file():
@@ -92,23 +94,23 @@ def connect(db=None, read_only=True):
     return duckdb.connect(str(path), read_only=read_only)
 
 
-def _rows(con, name):
+def _rows(con: duckdb.DuckDBPyConnection, name: str) -> int:
     return con.execute(f'select count(*) from "{name}"').fetchone()[0]
 
 
-def _relations(con):
+def _relations(con: duckdb.DuckDBPyConnection) -> list[str]:
     return [r[0] for r in con.execute("select table_name from information_schema.tables"
                                       " where table_schema = 'main' order by table_name").fetchall()]
 
 
-def _corpus_meta(con):
+def _corpus_meta(con: duckdb.DuckDBPyConnection) -> dict[str, Any]:
     file, engine, rows, columns, source, built = con.execute(
         "select file, engine, rows, columns, source_parquet, built_at from corpus").fetchone()
     return {"database": file, "engine": engine, "rows": rows, "columns": json.loads(columns),
             "source_parquet": source, "built_at": built}
 
 
-def report(db=None):
+def report(db: str | Path | None = None) -> dict[str, Any]:
     """What an existing datasource file contains: every relation with its row count, and the corpus it read."""
     path = Path(db or DEFAULT_DB)
     con = connect(path)
@@ -120,7 +122,7 @@ def report(db=None):
         con.close()
 
 
-def build(db=None, corpus=None):
+def build(db: str | Path | None = None, corpus: str | Path | None = None) -> dict[str, Any]:
     """Build the datasource file from the corpus parquet and return :func:`report` of what was written.
 
     The aggregate tables come from ``stats.aggregate_sql`` (the /api/stats statements, bound to the parquet path);
@@ -157,7 +159,7 @@ def build(db=None, corpus=None):
     return report(path)
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     """CLI: build the datasource file (default) or print what an existing one contains (``--report``)."""
     ap = argparse.ArgumentParser(description="Write the Superset DuckDB datasource (derived from the corpus parquet).")
     ap.add_argument("--db", default=str(DEFAULT_DB), help=f"DuckDB file to write; gitignored (default {DEFAULT_DB})")
