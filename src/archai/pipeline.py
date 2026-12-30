@@ -5,6 +5,7 @@ and isolated (an optional Apertus stage failing never breaks the deterministic d
 each stage's status, runtime, outputs and the model configuration."""
 import argparse, hashlib, importlib, json, platform, time, traceback
 from pathlib import Path
+from typing import Any
 
 OUT = Path("data/out")
 STAGES = [  # name, module:function, outputs, optional
@@ -20,7 +21,7 @@ STAGES = [  # name, module:function, outputs, optional
 ]
 
 
-def sha(p):
+def sha(p: str | Path) -> str:
     h = hashlib.sha256()
     with open(p, "rb") as f:
         for b in iter(lambda: f.read(1 << 20), b""):
@@ -28,7 +29,7 @@ def sha(p):
     return h.hexdigest()[:16]
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--llm-sample", type=int, default=0, help="Stapfer docs for plain Apertus enrichment (0=skip)")
     ap.add_argument("--agent-sample", type=int, default=0, help="Stapfer docs for Apertus tool-agent (0=skip)")
@@ -67,7 +68,7 @@ def main(argv=None):
     _write(manifest)
 
 
-def _write(m):
+def _write(m: dict[str, Any]) -> None:
     m["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     json.dump(m, open(OUT / "run_manifest.json", "w"), indent=1)
 

@@ -25,7 +25,9 @@ import statistics
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "src"))  # the project is not installed as a package; the Justfile exports the same src/
@@ -39,7 +41,7 @@ CONSULTATION_SAMPLE = 6
 DEFAULT_BUDGET = 2700  # stop starting new questions after this many seconds, so a run still ends with usable data
 
 
-def _sample(idx):
+def _sample(idx: qa.Index) -> list[dict[str, Any]]:
     """A fixed, seeded sample of the repository's own question set: 18 Stapfer + 6 consultation questions."""
     cases = qa_eval.all_cases(idx)
     rnd = random.Random(SEED)
@@ -48,13 +50,13 @@ def _sample(idx):
     return stapfer + consultation
 
 
-def _instrument():
+def _instrument() -> dict[str, float]:
     """Count the model calls the path makes and the seconds they took, without touching the path itself."""
     calls = {"n": 0, "seconds": 0.0}
     for name in ("chat_json", "chat_text", "chat_tools"):
         original = getattr(llm, name)
 
-        def wrapper(*a, _original=original, **kw):
+        def wrapper(*a: Any, _original: Callable[..., Any] = original, **kw: Any) -> Any:
             t0 = time.perf_counter()
             try:
                 return _original(*a, **kw)
@@ -66,8 +68,8 @@ def _instrument():
     return calls
 
 
-def _machine():
-    def sysctl(key):
+def _machine() -> dict[str, Any]:
+    def sysctl(key: str) -> str:
         try:
             return subprocess.run(["sysctl", "-n", key], capture_output=True, text=True, timeout=5).stdout.strip()
         except Exception:
@@ -77,7 +79,7 @@ def _machine():
             "ram_bytes": int(sysctl("hw.memsize") or 0)}
 
 
-def _meta(scope, rows, llm_seconds, started, finished, machine, load_start):
+def _meta(scope: str, rows: list[list[Any]], llm_seconds: float, started: float, finished: float, machine: dict[str, Any], load_start: list[float]) -> dict[str, Any]:
     return {
         "chart": "query_timing.png, drawn by plot_query_timing.R from measurements.csv",
         "scope": scope,
@@ -103,7 +105,7 @@ def _meta(scope, rows, llm_seconds, started, finished, machine, load_start):
     }
 
 
-def main(argv):
+def main(argv: list[str]) -> None:
     args, no_llm, limit, budget = list(argv), False, None, DEFAULT_BUDGET
     while args:
         a = args.pop(0)
@@ -126,7 +128,7 @@ def main(argv):
              f"on a fixed sample of qa_eval.all_cases: {STAPFER_SAMPLE} Stapfer + {CONSULTATION_SAMPLE} "
              f"consultation questions, seed {SEED}, one measurement per question, sequential")
     rows = []
-    def write_meta(finished):
+    def write_meta(finished: float) -> dict[str, Any]:
         meta = _meta(scope, rows, calls["seconds"], started, finished, machine, load_start)
         (HERE / "measurements.meta.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
         return meta

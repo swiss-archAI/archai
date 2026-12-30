@@ -3,8 +3,10 @@
 The qa.Index is built once, in a background thread at startup (1-2 min), so the page is reachable while it warms up."""
 import json, math, os, random, re, sys, threading, time
 from collections import deque
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent
 os.chdir(ROOT)  # qa.py reads data/out relative to the working directory
@@ -29,7 +31,7 @@ RECORDS = {}
 PLACES = []  # one point per geocoded Stapfer sheet, for the map
 
 
-def _env_int(name, default):
+def _env_int(name: str, default: int) -> int:
     try: return max(0, int(os.environ.get(name, default)))
     except (TypeError, ValueError): return default
 
@@ -37,11 +39,11 @@ def _env_int(name, default):
 class SlidingWindowLimiter:
     """Bounded, dependency-free in-process sliding-window limiter (one dict key per client IP)."""
 
-    def __init__(self, limit, window_seconds=60.0, max_keys=4096, now=time.time):
+    def __init__(self, limit: int, window_seconds: float = 60.0, max_keys: int = 4096, now: Callable[[], float] = time.time) -> None:
         self.limit, self.window, self.max_keys, self.now = limit, float(window_seconds), max_keys, now
         self._hits, self._lock = {}, threading.Lock()
 
-    def check(self, key):
+    def check(self, key: str) -> tuple[bool, int]:
         if self.limit <= 0:
             return True, 0
         now = self.now(); cutoff = now - self.window
@@ -63,16 +65,16 @@ class SlidingWindowLimiter:
 class DailyBudget:
     """In-process UTC-day call budget, reset at midnight UTC; the web app counts Apertus HTTP calls against it."""
 
-    def __init__(self, limit, now=time.time):
+    def __init__(self, limit: int, now: Callable[[], float] = time.time) -> None:
         self.limit, self.now, self._day, self._count = limit, now, None, 0
         self._lock = threading.Lock()
 
-    def _roll(self):
+    def _roll(self) -> None:
         day = int(self.now() // 86400)
         if day != self._day:
             self._day, self._count = day, 0
 
-    def check(self):
+    def check(self) -> tuple[bool, int]:
         if self.limit <= 0:
             return True, 0
         with self._lock:
@@ -81,7 +83,7 @@ class DailyBudget:
                 return True, 0
             return False, max(1, math.ceil((self._day + 1) * 86400 - self.now()))
 
-    def consume(self):
+    def consume(self) -> bool:
         if self.limit <= 0: return True
         with self._lock:
             self._roll()
@@ -96,15 +98,15 @@ class DailyKeyedBudget:
     Once the map is full, daily counts that are already there are never evicted: a newly seen key is refused
     (its question is answered without Apertus) until the next UTC day, so a spent visitor never gets a fresh quota."""
 
-    def __init__(self, limit, now=time.time, max_keys=4096):
+    def __init__(self, limit: int, now: Callable[[], float] = time.time, max_keys: int = 4096) -> None:
         self.limit, self.now, self.max_keys = limit, now, max_keys
         self._day, self._counts, self._lock = None, {}, threading.Lock()
 
-    def _roll(self, day):
+    def _roll(self, day: int) -> None:
         if day != self._day:
             self._day, self._counts = day, {}
 
-    def consume(self, key):
+    def consume(self, key: str) -> bool:
         if self.limit <= 0:
             return True
         with self._lock:
@@ -128,14 +130,14 @@ VISITOR_BUDGET = DailyKeyedBudget(ASK_DAILY_LIMIT_PER_VISITOR)
 class LLMBudgetExceeded(RuntimeError): pass
 
 
-def _record_llm_call():
+def _record_llm_call() -> None:
     if not LLM_BUDGET.consume(): raise LLMBudgetExceeded("daily LLM call budget reached")
 
 
 llm.on_call = _record_llm_call  # count every HTTP request through the Apertus client
 
 
-def _client_ip(request):
+def _client_ip(request: Request) -> str:
     peer = request.client.host if request.client else "unknown"
     if TRUSTED_PROXY_HOPS <= 0:
         return peer
@@ -143,11 +145,11 @@ def _client_ip(request):
     return hops[-TRUSTED_PROXY_HOPS] if len(hops) >= TRUSTED_PROXY_HOPS else peer
 
 
-def _limited(message, retry_after):
+def _limited(message: str, retry_after: int) -> JSONResponse:
     return JSONResponse(status_code=429, content={"detail": message, "retry_after": retry_after}, headers={"Retry-After": str(retry_after)})
 
 
-def _load():
+def _load() -> None:
     t0 = time.time()
     try:
         meta = {}  # filter fields not carried in records.jsonl
@@ -174,7 +176,7 @@ def _load():
 
 
 @asynccontextmanager
-async def lifespan(_app):
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     threading.Thread(target=_load, daemon=True).start()  # the page is reachable while the index warms up
     yield
 
@@ -187,13 +189,13 @@ class Ask(BaseModel):
 
 
 @app.get("/api/health")
-def health():
+def health() -> dict[str, Any]:
     return {"ready": state["idx"] is not None, "error": state["error"], "build_seconds": state["seconds"],
             "records": len(RECORDS), "apertus_configured": llm.KEY not in ("", "none"), "model": llm.MODEL}
 
 
 @app.post("/api/ask")
-async def ask(body: Ask, request: Request):
+async def ask(body: Ask, request: Request) -> Any:
     key = _client_ip(request)
     allowed, retry_after = ASK_LIMITER.check(key)
     if not allowed:
@@ -219,7 +221,7 @@ async def ask(body: Ask, request: Request):
 
 
 @app.get("/api/places")
-def places():
+def places() -> list[dict[str, Any]]:
     return PLACES
 
 
@@ -230,7 +232,7 @@ CLUE_SECTIONS = {"III.12": "Pupils", "IV.16": "Teacher's pay", "II.7": "School b
 BLOCK = re.compile(r"\[([IVX]+\.[^\]]*)\] (.*?)(?=\n\n\[|\Z)", re.S)
 
 
-def _mask(text, names):
+def _mask(text: str, names: list[str | None]) -> str:
     for n in sorted({n for n in names if n and len(n) >= 3}, key=len, reverse=True):
         text = re.sub(re.escape(n), "▇▇▇", text, flags=re.I)
         for part in re.split(r"[\s,/()-]+", n):  # "Lausanne, Saint Laurent" -> also mask the parts
@@ -239,7 +241,7 @@ def _mask(text, names):
     return text
 
 
-def game_round(rid):
+def game_round(rid: str) -> dict[str, Any] | None:
     r = RECORDS[rid]
     pl = next((p for p in r["places"] if p.get("lat")), None)
     names = [p["name"] for p in r["places"]] + [p.get("municipality_today") for p in r["places"]] + \
@@ -268,7 +270,7 @@ class Round(BaseModel):
 
 
 @app.post("/api/game/round")
-def game(body: Round):
+def game(body: Round) -> dict[str, Any]:
     if not PLACES:
         raise HTTPException(503, "Records are still loading.")
     skip = set(body.exclude)
@@ -280,7 +282,7 @@ def game(body: Round):
 
 
 @app.get("/api/record/{record_id:path}")
-def record(record_id: str):
+def record(record_id: str) -> dict[str, Any]:
     if not RECORDS and state["idx"] is None:
         raise HTTPException(503, "Records are still loading.")
     if record_id not in RECORDS:
@@ -289,13 +291,13 @@ def record(record_id: str):
 
 
 @app.get("/api/metrics")
-def metrics():
+def metrics() -> dict[str, Any]:
     return {"metrics": json.loads((OUT / "metrics.json").read_text()),
             "bern_eval": json.loads((OUT / "bern_eval.json").read_text())}
 
 
 @app.get("/api/site")
-async def site_data():
+async def site_data() -> dict[str, Any]:
     """Real examples for every tab of the presentation site (archai.site); the simulator's example answers join once
     they have run through the answer path in the background."""
     if state["idx"] is None:
@@ -306,7 +308,7 @@ async def site_data():
 
 
 @app.get("/api/stats")
-def corpus_stats(query: str = "all", section: str | None = None, page: int | None = None):
+def corpus_stats(query: str = "all", section: str | None = None, page: int | None = None) -> dict[str, Any]:
     """Aggregates over the whole corpus in SQL (stats.py / DuckDB); each block names the rows it counted."""
     try:
         return stats.summary(query=query, section=section, page=page)
@@ -317,7 +319,7 @@ def corpus_stats(query: str = "all", section: str | None = None, page: int | Non
 
 
 @app.get("/")
-def index():  # a redirect, not the page itself: the site loads ./support.js relative to /site/
+def index() -> RedirectResponse:  # a redirect, not the page itself: the site loads ./support.js relative to /site/
     return RedirectResponse("site/")
 
 

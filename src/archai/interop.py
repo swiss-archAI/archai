@@ -7,6 +7,7 @@
     PYTHONPATH=src python -m archai.interop          # writes the two files; validate with `mlcroissant validate --jsonld`"""
 import hashlib, json
 from pathlib import Path
+from typing import Any
 
 OUT = Path("data/out")
 REPO = "https://github.com/swiss-archAI/archai"
@@ -39,11 +40,11 @@ FIELDS = [
 ]
 
 
-def _sha(p):
+def _sha(p: str | Path) -> str:
     return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 
 
-def _extract(name, jp):
+def _extract(name: str, jp: str | None) -> dict[str, Any]:
     """JSON Lines are read as a table: top-level fields are columns; nested ones take the parent column + a jsonPath transform."""
     if not jp:
         return {"extract": {"column": name}}
@@ -51,7 +52,7 @@ def _extract(name, jp):
     return {"extract": {"column": parent}, "transform": {"jsonPath": child}}
 
 
-def croissant():
+def croissant() -> dict[str, Any]:
     rep = json.loads((OUT / "metrics.json").read_text())
     files = [("records-jsonl", "records.jsonl", "application/jsonlines", "unified AI-ready records (one JSON object per line)"),
              ("records-csv", "records.csv", "text/csv", "flattened copy of records.jsonl"),
@@ -116,7 +117,7 @@ JSONLD_CONTEXT = {"@context": {
     "quality": "archai:quality", "enrichment": "archai:enrichment", "places_mentioned": "archai:placesMentioned"}}
 
 
-def main():
+def main() -> None:
     (OUT / "croissant.json").write_text(json.dumps(croissant(), indent=1, ensure_ascii=False))
     (OUT / "records.context.jsonld").write_text(json.dumps(JSONLD_CONTEXT, indent=1, ensure_ascii=False))
     print("wrote data/out/croissant.json and data/out/records.context.jsonld")

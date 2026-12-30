@@ -1,13 +1,13 @@
 """Minimal streaming reader for MySQL dumps (CREATE TABLE + extended INSERTs)."""
 import re
-from typing import Iterator
+from collections.abc import Iterable, Iterator
 
 _CREATE = re.compile(r"CREATE TABLE `(\w+)` \((.*?)\n\)", re.S)
 _INSERT = re.compile(r"insert\s+into\s+`(\w+)`(?:\s*\(([^)]*)\))?\s+values\s*", re.I)
 _ESC = {"n": "\n", "r": "\r", "t": "\t", "0": "\0", "Z": "\x1a"}
 
 
-def parse_values(v: str) -> Iterator[list]:
+def parse_values(v: str) -> Iterator[list[str | None]]:
     """Yield rows from the VALUES part of an extended INSERT; NULL -> None."""
     row, cur, inq, depth, quoted = [], [], False, 0, False
     i, n = 0, len(v)
@@ -43,18 +43,18 @@ def parse_values(v: str) -> Iterator[list]:
         i += 1
 
 
-def _val(cur, quoted):
+def _val(cur: list[str], quoted: bool) -> str | None:
     s = "".join(cur)
     if not quoted and s.upper() == "NULL":
         return None
     return s
 
 
-def table_columns(sql: str) -> dict:
+def table_columns(sql: str) -> dict[str, list[str]]:
     return {m.group(1): re.findall(r"^\s+`([^`]+)`", m.group(2), re.M) for m in _CREATE.finditer(sql)}
 
 
-def iter_inserts(lines) -> Iterator[tuple]:
+def iter_inserts(lines: Iterable[str]) -> Iterator[tuple[str, list[str] | None, str]]:
     """Iterate (table, explicit_columns_or_None, values_str) over dump lines."""
     for line in lines:
         m = _INSERT.match(line)

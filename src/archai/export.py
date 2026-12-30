@@ -1,7 +1,9 @@
 """Unified AI-ready export: one record schema across datasets. Deterministic tools fill every record;
 Apertus fields are merged only after deterministic grounding checks, and rejected values are kept for audit."""
 import json
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 import pandas as pd
 from . import tools as T
 
@@ -11,7 +13,7 @@ REQUIRED = {"record_id": str, "dataset": str, "title": str, "text": str, "proven
             "places": list, "persons": list, "quality": dict, "enrichment": dict}
 
 
-def validate(rec):
+def validate(rec: dict[str, Any]) -> list[str]:
     errs = [f"missing:{k}" for k in REQUIRED if k not in rec]
     errs += [f"type:{k}" for k, t in REQUIRED.items() if k in rec and not isinstance(rec[k], t)]
     p = rec.get("provenance", {})
@@ -20,11 +22,11 @@ def validate(rec):
     return errs
 
 
-def _jsonl(p):
+def _jsonl(p: str | Path) -> list[dict[str, Any]]:
     return [json.loads(l) for l in open(p, encoding="utf-8")] if Path(p).exists() else []
 
 
-def apertus_layer():
+def apertus_layer() -> dict[str, dict[str, Any]]:
     """doc_id -> best Apertus output (agent trace preferred over plain enrichment)."""
     layer = {}
     files = sorted(OUT.glob("apertus_enrichment*.jsonl"), key=lambda f: ("70b" in f.name, "8b" in f.name and "q4" not in f.name))
@@ -37,7 +39,7 @@ def apertus_layer():
     return layer
 
 
-def merge_apertus(rec, a):
+def merge_apertus(rec: dict[str, Any], a: dict[str, Any]) -> None:
     o = a["out"]; text = rec["text"]
     persons = [p for p in o.get("persons") or [] if isinstance(p, str)]
     places = [p for p in o.get("places") or [] if isinstance(p, str) and not p.startswith("stapfer:")]
@@ -53,7 +55,7 @@ def merge_apertus(rec, a):
                          "rejected_ungrounded": [c["entity"] for c in chk if not c["grounded"]]}
 
 
-def stapfer_records():
+def stapfer_records() -> Iterator[dict[str, Any]]:
     for d in _jsonl(OUT / "stapfer_documents.jsonl"):
         text = d["text_clean"] or ""
         head = (d["letterhead_clean"] or "").strip()
@@ -80,7 +82,7 @@ def stapfer_records():
         }
 
 
-def consultation_records():
+def consultation_records() -> Iterator[dict[str, Any]]:
     for c in _jsonl(OUT / "consultations.jsonl"):
         units = [a["olr"] for a in c["archive_refs"] if "olr" in a]
         dates = [{"iso": c[k], "role": k, "source": "database"} for k in ("consultation_start", "consultation_end") if c[k]]
@@ -101,7 +103,7 @@ def consultation_records():
         }
 
 
-def run():
+def run() -> None:
     layer = apertus_layer(); n = bad = merged = 0
     with open(OUT / "records.jsonl", "w", encoding="utf-8") as f, open(OUT / "records_invalid.jsonl", "w", encoding="utf-8") as fb:
         for rec in list(stapfer_records()) + list(consultation_records()):

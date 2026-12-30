@@ -20,6 +20,7 @@ Only the standard library is used, so any Python 3 can run it; Superset itself i
 """
 import argparse, http.cookiejar, json, os, sys, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
+from typing import Any
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -29,7 +30,7 @@ DASHBOARD_TITLE = "ArchAI – Stapfer-Enquête corpus statistics"
 DASHBOARD_SLUG = "archai-corpus-statistics"
 
 
-def metric(column, aggregate="SUM"):
+def metric(column: str, aggregate: str = "SUM") -> dict[str, Any]:
     """A simple Superset metric over one dataset column (the labels are what the charts show)."""
     return {"expressionType": "SIMPLE", "column": {"column_name": column}, "aggregate": aggregate,
             "label": f"{aggregate}({column})"}
@@ -75,7 +76,7 @@ JSON_METADATA = {
 class Superset:
     """Minimal REST client: bearer-token login, then JSON calls that raise with Superset's own error message."""
 
-    def __init__(self, url, username, password):
+    def __init__(self, url: str, username: str, password: str) -> None:
         self.url = url.rstrip("/")
         # Superset enforces CSRF on POST/PUT even for a bearer token, and the CSRF token belongs to the session
         # cookie, so the client keeps a cookie jar instead of turning CSRF off in Superset's configuration.
@@ -86,7 +87,7 @@ class Superset:
                                  auth=False)["access_token"]
         self.csrf = self._call("GET", "/api/v1/security/csrf_token/")["result"]
 
-    def _call(self, method, path, body=None, query=None, auth=True):
+    def _call(self, method: str, path: str, body: dict[str, Any] | None = None, query: dict[str, str] | None = None, auth: bool = True) -> dict[str, Any]:
         url = f"{self.url}{path}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
         data = json.dumps(body).encode() if body is not None else None
         headers = {"Content-Type": "application/json"} if data is not None else {}
@@ -103,16 +104,16 @@ class Superset:
             raise RuntimeError(f"{method} {path} -> HTTP {e.code}: {detail}") from e
         return json.loads(payload) if payload else {}
 
-    def get(self, path, query=None):
+    def get(self, path: str, query: dict[str, str] | None = None) -> dict[str, Any]:
         return self._call("GET", path, query=query)
 
-    def post(self, path, body):
+    def post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         return self._call("POST", path, body)
 
-    def put(self, path, body):
+    def put(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         return self._call("PUT", path, body)
 
-    def listed(self, path, **filters):
+    def listed(self, path: str, **filters: Any) -> list[dict[str, Any]]:
         """Every object of a collection, paged; filters are applied on the client (few objects, no RISON escaping)."""
         page, size, out = 0, 100, []
         while True:
@@ -122,14 +123,14 @@ class Superset:
                 return [r for r in out if all(r.get(k) == v for k, v in filters.items())]
             page += 1
 
-    def first(self, path, **filters):
+    def first(self, path: str, **filters: Any) -> dict[str, Any] | None:
         found = self.listed(path, **filters)
         if len(found) > 1:
             raise RuntimeError(f"{len(found)} objects match {filters} in {path}: {[f.get('id') for f in found]}")
         return found[0] if found else None
 
 
-def ensure_database(api, uri):
+def ensure_database(api: Superset, uri: str) -> tuple[int, str]:
     body = {"database_name": DATABASE_NAME, "sqlalchemy_uri": uri, "expose_in_sqllab": True,
             "allow_ctas": False, "allow_cvas": False, "allow_dml": False, "allow_file_upload": False,
             "allow_run_async": False,
@@ -143,7 +144,7 @@ def ensure_database(api, uri):
     return api.post("/api/v1/database/", body)["id"], "created"
 
 
-def ensure_dataset(api, database_id, table, owner):
+def ensure_dataset(api: Superset, database_id: int, table: str, owner: int) -> tuple[int, str, list[str]]:
     existing = api.first("/api/v1/dataset/", table_name=table)
     if existing and existing.get("database", {}).get("id") != database_id:  # never silently reuse another connection
         raise RuntimeError(f"dataset {table!r} already belongs to database id "
@@ -163,7 +164,7 @@ def ensure_dataset(api, database_id, table, owner):
     return dataset_id, what, [c["column_name"] for c in columns]
 
 
-def ensure_dashboard(api, owner):
+def ensure_dashboard(api: Superset, owner: int) -> tuple[int, str]:
     existing = api.first("/api/v1/dashboard/", dashboard_title=DASHBOARD_TITLE)
     if existing:
         return existing["id"], "reused"
@@ -172,7 +173,7 @@ def ensure_dashboard(api, owner):
     return created["id"], "created"
 
 
-def query_of(params):
+def query_of(params: dict[str, Any]) -> dict[str, Any]:
     """The query a chart's form data means, in the shape Superset's query context expects (raw vs aggregate mode)."""
     aggregate = params.get("query_mode", "aggregate") != "raw"
     dimensions = ([params["x_axis"]] if params.get("x_axis") else []) + list(params.get("groupby", []))
@@ -184,7 +185,7 @@ def query_of(params):
             "custom_form_data": {}}
 
 
-def query_context(chart, dataset_id):
+def query_context(chart: dict[str, Any], dataset_id: int) -> dict[str, Any]:
     """What Superset saves as the chart's query context, so `/api/v1/chart/<pk>/data/` can run the chart.
 
     Charts created through the REST API have no query context of their own (the web UI computes it in the
@@ -196,7 +197,7 @@ def query_context(chart, dataset_id):
             "result_type": "full"}
 
 
-def ensure_chart(api, chart, dataset_id, dashboard_id):
+def ensure_chart(api: Superset, chart: dict[str, Any], dataset_id: int, dashboard_id: int) -> tuple[int, str]:
     body = {"slice_name": chart["name"], "viz_type": chart["viz_type"], "datasource_id": dataset_id,
             "datasource_type": "table", "params": json.dumps({"viz_type": chart["viz_type"], **chart["params"]}),
             "query_context": json.dumps(query_context(chart, dataset_id)), "dashboards": [dashboard_id]}
@@ -207,7 +208,7 @@ def ensure_chart(api, chart, dataset_id, dashboard_id):
     return api.post("/api/v1/chart/", body)["id"], "created"
 
 
-def position_json(charts, title):
+def position_json(charts: list[tuple[int, str]], title: str) -> dict[str, Any]:
     """The dashboard layout: the corpus figures in one full-width row, then the four distributions two per row."""
     rows = [charts[:1], charts[1:3], charts[3:]]
     position = {
@@ -230,7 +231,7 @@ def position_json(charts, title):
     return position
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Build the ArchAI corpus-statistics dashboard in a running Superset.")
     ap.add_argument("--url", default=os.environ.get("SUPERSET_URL", "http://127.0.0.1:8088"))
     ap.add_argument("--username", default=os.environ.get("SUPERSET_ADMIN_USER", "admin"))
