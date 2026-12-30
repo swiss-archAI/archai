@@ -18,13 +18,17 @@ every step and code checking each:
 5. answer: Apertus phrases the computed result; qa.check_numbers rejects any number that is neither in a cited source
    nor computed here. The computed listing stays below it as the audit trail.
 """
+from __future__ import annotations
+
 import difflib
 import json
 import re
+from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 from . import llm
-from .qa import _FEMALE_SEX, _MALE_SEX, FREE, OUT, _answer_body, _ascii, _language, _nums, _valid_places, _valid_sections, check_numbers
+from .qa import _FEMALE_SEX, _MALE_SEX, FREE, OUT, Index, _answer_body, _ascii, _language, _nums, _valid_places, _valid_sections, check_numbers
 from .tools import NOT_PUPILS_AFTER, NUMW_RUN, number_run_value, word_numbers
 
 # Apertus 1.5 serves a 262,144-token context (gateway /models "max_context"): a reader call gets whole answers and the
@@ -50,7 +54,7 @@ _DATA = {}
 
 
 # ---------------------------------------------------------------- the records and their vocabulary
-def data():
+def data() -> dict[str, Any]:
     """Every record as one row of metadata, plus the value sets the planner may choose from."""
     if "d" in _DATA:
         return _DATA["d"]
@@ -87,7 +91,7 @@ def data():
     return _DATA["d"]
 
 
-def _by_doc(idx):
+def _by_doc(idx: Index) -> dict[str, list[int]]:
     if getattr(idx, "_by_doc", None) is None:
         m = {}
         for i, p in enumerate(idx.P):
@@ -131,7 +135,7 @@ Examples:
 Question: {q}"""
 
 
-def _pick(raw, vocab, cutoff=0.8):
+def _pick(raw: Any, vocab: Iterable[str], cutoff: float = 0.8) -> list[str]:
     """Values of a filter that exist in the data (exact, case-insensitive or a close spelling); the rest is dropped."""
     out, low = [], {_ascii(v): v for v in vocab}
     for x in raw if isinstance(raw, list) else [raw] if isinstance(raw, str) else []:
@@ -145,7 +149,7 @@ def _pick(raw, vocab, cutoff=0.8):
 _TOTAL = re.compile(r"\btotal\b|insgesamt|zusammen|gesamt|en tout|au total|\bsum(?:me)?\b|altogether|in all\b")
 
 
-def validate_plan(obj, idx, q=""):
+def validate_plan(obj: Any, idx: Index, q: str = "") -> dict[str, Any] | None:
     """The plan with every value checked against the data, and what was dropped; None when nothing usable is left."""
     if not isinstance(obj, dict):
         return None
@@ -218,7 +222,7 @@ def validate_plan(obj, idx, q=""):
 _COUNTED = re.compile(r"(?:wie\s*viele?|wieviele?|how\s*many|combien\s+(?:de\s+|d.)?|anzahl\s+(?:der\s+)?|number\s+of)\W*(\w+)")
 
 
-def plan_problems(q, plan):
+def plan_problems(q: str, plan: dict[str, Any] | None) -> list[str]:
     """What code can tell is wrong with a plan, for Apertus to revise: a count of people planned as a count of records."""
     from .qa import _PUPIL_WORD
     t = _ascii(q)
@@ -234,7 +238,7 @@ def plan_problems(q, plan):
     return out
 
 
-def make_plan(q, idx):
+def make_plan(q: str, idx: Index) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """Apertus' plan, validated; one correction round when code finds a problem. (None, meta) for no plan, and
     meta["lookup"] when Apertus reads the question as a lookup of one record."""
     D = data()
@@ -259,7 +263,7 @@ def make_plan(q, idx):
     return plan, {"raw": obj, "errors": meta.get("errors")}
 
 
-def rules_plan(q, r):
+def rules_plan(q: str, r: dict[str, Any]) -> dict[str, Any] | None:
     """Without Apertus: the one data question the rules recognise reliably, "how many schools in <place>"."""
     from .qa import is_pupil_count_question
     t = _ascii(q)
@@ -271,7 +275,7 @@ def rules_plan(q, r):
 
 
 # ---------------------------------------------------------------- step 2: code selects
-def select(plan):
+def select(plan: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """(units, units only inside today's municipality). A unit is a record, or a teacher of a record."""
     rows, f = data()["rows"], plan["filters"]
     main, today = [], []
@@ -348,7 +352,7 @@ VALUE_RULES = {"yes_no": '"value": {"yes": true or false, "quote": "..."}',
                "text": '"value": {"text": "the answer in at most 8 words", "quote": "..."}'}
 
 
-def _norm(s):
+def _norm(s: str) -> str:
     return " ".join(re.sub(r"[^\w]+", " ", _ascii(s)).split())
 
 
@@ -366,7 +370,7 @@ _PERIOD_RE = re.compile("|".join(f"(?P<{k}>{v})" for k, v in _PERIOD.items()))
 _ASSISTANT = re.compile(r"gehulf|gehilf|provisor|unterlehrer|\baides?\b|adjoint|sous.?maitre|sous.?regent")
 
 
-def _period(quote, before, n):
+def _period(quote: str, before: str, n: int) -> str | None:
     """The period the sheet states for a payment of n: the nearest period word before the number (in the quote, then
     in the words before it), else one after it in the quote ("Jährlich 200 kr. frohnfästlich mit 50 kr.")."""
     nq = _norm(quote)
@@ -378,7 +382,7 @@ def _period(quote, before, n):
     return None
 
 
-def unit_key(u):
+def unit_key(u: str | None) -> str | None:
     """One currency or measure however it is punctuated or capitalised ("L." = "L", "kr" = "Kr."); spellings that may
     be different units ("kr" Kronen or Kreuzer, "Cronen") are never merged."""
     return _norm(u).lower() if u else None
@@ -388,7 +392,7 @@ _MORE = re.compile(r"\bmehr\b|\buber\b|daruber|\bplus\b|au.dessus|\bmore\b|\bove
 _RANGE = re.compile(r"(\d+)\s*(?:bis|a|-|to)\s*(\d+)")
 
 
-def _where(quote, ctx):
+def _where(quote: str, ctx: Sequence[tuple[str, str, str]]) -> list[tuple[str, str, str, str]]:
     """The sub-questions whose answer holds the quote: (question number, question text, text before, text after)."""
     nq, hits = _norm(quote), []
     if not nq:
@@ -403,7 +407,7 @@ def _where(quote, ctx):
     return hits
 
 
-def _unit_in(unit, quote):
+def _unit_in(unit: str | None, quote: str) -> str | None:
     """The currency or measure as the quote writes it, allowing the sources' spelling ("Klafter" for "Klaffter"); None
     when the quote does not hold it."""
     import difflib
@@ -417,7 +421,7 @@ def _unit_in(unit, quote):
     return next((w for w in words if near and _norm(w) == near[0]), None) if len(nu) >= 4 else None
 
 
-def _sex_before(t, n):
+def _sex_before(t: str, n: int) -> str | None:
     """In a quote naming both sexes ("knaben 17. magdlein 60."), the sex of the word nearest before the number n. A
     number after another number ("Mägdchen 85 175") is no longer that word's: it is the sheet's total ("all")."""
     m = re.search(rf"(?<!\d){n}(?!\d)", t)
@@ -430,7 +434,7 @@ def _sex_before(t, n):
     return "all" if re.search(r"\d", t[end:m.start()]) else sex
 
 
-def _two_figures(quote, lo, hi):
+def _two_figures(quote: str, lo: int, hi: int) -> bool:
     """Whether lo and hi are two figures of the quote with a sex word between them ("Kaben 90 Mägdchen 85")."""
     t = _ascii(re.sub(rf"(?:{NUMW_RUN})\s*\[=(\d+)\]", r"\1", annotate(plain(quote)), flags=re.I))
     pos = {int(m.group(0)): m.start() for m in reversed(list(re.finditer(r"\d+", t)))}
@@ -441,12 +445,12 @@ def _two_figures(quote, lo, hi):
     return bool(_MALE_SEX.search(between) or _FEMALE_SEX.search(between))
 
 
-def plain(quote):
+def plain(quote: str | None) -> str:
     """A quote as the source writes it, without the [=82] values annotate() added for the reader."""
     return re.sub(r"\s*\[=\d+\]", "", quote or "")
 
 
-def verify_figure(p, kind, text, ctx=()):
+def verify_figure(p: Any, kind: str, text: str, ctx: Sequence[tuple[str, str, str]] = ()) -> tuple[dict[str, Any] | None, str | None]:
     """One figure Apertus read, kept only if its quote is in the sheet, its numbers are in the quote, its currency is
     in the quote and its sex label does not contradict the quote. What the text itself settles, code sets: the season
     from the wording of the sub-question the quote answers ("Im Winter", "En hiver"), another group from the words
@@ -514,7 +518,7 @@ def verify_figure(p, kind, text, ctx=()):
             "part": p.get("part") is True, "question": [w[0] for w in where]}, None
 
 
-def resolve(figs, sex, single, complete=True):
+def resolve(figs: list[dict[str, Any]], sex: str | None, single: str | None, complete: bool = True) -> tuple[dict[str, Any] | None, list[tuple[dict[str, Any], str]]]:
     """The counting policy, in code: the figures of one sheet that answer the question, and the others with the reason
     they are left out. Another group or a past figure never counts; one season only, the winter first (the same
     pupils attend both); boys and girls are added only when both are stated, or when the metadata says it is a
@@ -558,7 +562,7 @@ def resolve(figs, sex, single, complete=True):
     return {"parts": chosen, "complete": bool(ok) and complete and bool(chosen)} if chosen else None, out
 
 
-def _other_sex(figs):
+def _other_sex(figs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """A verified quote naming both sexes with one figure each ("Knaben 17. Mägdlein 60.") also settles the figure of
     the sex Apertus did not return: code takes it from the same quote. Quotes with a range are left to the reader."""
     have, out = {f["sex"] for f in figs}, []
@@ -574,12 +578,12 @@ def _other_sex(figs):
     return out
 
 
-def _passages(idx, rid, sections):
+def _passages(idx: Index, rid: str, sections: Sequence[str]) -> list[int]:
     secs = tuple(sections) + (FREE,)
     return [i for i in _by_doc(idx).get(rid, []) if idx.P[i]["qno"].startswith(secs)]
 
 
-def _context(r):
+def _context(r: dict[str, Any]) -> str:
     """What the metadata says about the school: the reader's context for interpreting its answers."""
     t = "; ".join(f'{x.get("name") or "?"} ({", ".join(str(v) for v in (x.get("gender"), x.get("age") and f"age {x.get('age')}") if v)})'
                   for x in r["teachers"])
@@ -590,17 +594,17 @@ def _context(r):
 _NUMWORDS = re.compile(rf"\b(?:{NUMW_RUN})\b", re.I)
 
 
-def annotate(text):
+def annotate(text: str) -> str:
     """Old number words with their value, computed by the repository's parser: "zwey und achtzig [=82]". Context for
     the reader (German writes the units first, which models misread as 28); the words themselves stay untouched."""
-    def one(m):
+    def one(m: re.Match[str]) -> str:
         v = number_run_value(m.group(0))
         article = m.group(0).lower() in ("un", "une", "ein", "eine", "eins")  # "un enfant": an article, not a count
         return f"{m.group(0)} [={v}]" if v and not article else m.group(0)
     return _NUMWORDS.sub(one, text)
 
 
-def _block(idx, rid, sections):
+def _block(idx: Index, rid: str, sections: Sequence[str]) -> str:
     seen, rows, size = set(), [], 0
     for i in _passages(idx, rid, sections):
         body = " ".join(_answer_body(idx.P[i]).split())
@@ -616,7 +620,7 @@ def _block(idx, rid, sections):
     return "\n".join(rows)
 
 
-def verify_simple(v, kind, text):
+def verify_simple(v: Any, kind: str, text: str) -> tuple[dict[str, Any] | None, str | None]:
     if not isinstance(v, dict):
         return None, None
     quote = str(v.get("quote") or "").strip()
@@ -627,7 +631,7 @@ def verify_simple(v, kind, text):
     return {"text": str(v.get("text") or quote)[:80], "quote": quote}, None
 
 
-def read(idx, plan, recs):
+def read(idx: Index, plan: dict[str, Any], recs: list[dict[str, Any]]) -> dict[str, Any] | None:
     """{record id: {"value", "excluded", "rejected"}}; None when Apertus gave nothing usable."""
     m = plan["measure"]
     numeric = m["value"] in ("number", "money")
@@ -646,7 +650,7 @@ def read(idx, plan, recs):
         cur.append((r, b)); size += len(b)
     chunks.append(cur)
 
-    def ask(ch, feedback=""):
+    def ask(ch: list[tuple[dict[str, Any], str]], feedback: str = "") -> tuple[Any, dict[str, Any]]:
         sheets = "\n\n".join(f"[S{n + 1}] {r['label']}\n{_context(r)}\n{b}" for n, (r, b) in enumerate(ch))
         if numeric:
             prompt = READ.format(what=m["what"], questions=questions, sheets=sheets, feedback=feedback)
@@ -655,7 +659,7 @@ def read(idx, plan, recs):
         prompt = READ_SIMPLE.format(what=m["what"], value_rule=VALUE_RULES[m["value"]], questions=questions, sheets=sheets, feedback=feedback)
         return llm.chat_json(prompt, schema={"sheets": list}, max_tokens=90 * len(ch) + 120)
 
-    def take(ch, obj, out, prev=None):
+    def take(ch: list[tuple[dict[str, Any], str]], obj: dict[str, Any], out: dict[str, dict[str, Any]], prev: dict[str, dict[str, Any]] | None = None) -> list[tuple[dict[str, Any], str, list[str]]]:
         got = {str(s.get("sheet", "")).strip("[] "): s for s in obj["sheets"] if isinstance(s, dict)}
         retry = []
         for n, (r, b) in enumerate(ch):
@@ -709,7 +713,7 @@ def read(idx, plan, recs):
             break
         groups = [retry[i:i + CHUNK] for i in range(0, len(retry), CHUNK)]
 
-        def again(grp):
+        def again(grp: list[tuple[dict[str, Any], str, list[str]]]) -> tuple[Any, dict[str, Any]]:
             notes = " | ".join(f"S{n + 1}: " + "; ".join(bad) for n, (_r, _b, bad) in enumerate(grp))
             return ask([(r, b) for r, b, _bad in grp], f"\nYour previous reading of these sheets failed the check: {notes}. "
                                                         "Read them again and list every figure, with exact quotes.")
@@ -727,12 +731,12 @@ def read(idx, plan, recs):
     return out
 
 
-def _season_rank(text):
+def _season_rank(text: str) -> int:
     t = _ascii(text)
     return 2 if _WINTER.search(t) else 0 if _SUMMER.search(t) else 1
 
 
-def _could_change(v, question):
+def _could_change(v: dict[str, Any], question: str) -> bool:
     """Whether an answer the reader skipped could change the value: under the one-season policy a skipped summer (or
     general) answer cannot change a value taken from the winter answer; any other skipped answer can."""
     used = [p for p in v.get("parts", []) if p.get("quote")]
@@ -742,18 +746,18 @@ def _could_change(v, question):
     return _season_rank(question) >= rank
 
 
-def _has_number(text):
+def _has_number(text: str) -> bool:
     t = plain(text)
     return any(len(n) < 4 for n in _nums(t)) or bool(word_numbers(t) - {"1"})  # not "1799", not the article "un"
 
 
-def _single_sex(r):
+def _single_sex(r: dict[str, Any]) -> str | None:
     types = set(r.get("school_type") or [])
     return "female" if types == {"Mädchenschule"} else "male" if types == {"Knabenschule"} else None
 
 
 # ---------------------------------------------------------------- step 4: code computes
-def totals(v):
+def totals(v: dict[str, Any] | None) -> dict[tuple[str | None, str | None], tuple[int, int, bool, str | None, str | None]]:
     """A verified numeric value as {(currency or measure, period): (lo, hi, more, unit as written, period)}: parts are
     added only within one currency and one period, never across them (kr and Mütt, quarterly and yearly). {} for a
     value that is incomplete."""
@@ -767,7 +771,7 @@ def totals(v):
     return out
 
 
-def _num(v):
+def _num(v: dict[str, Any] | None) -> tuple[int, int, bool, str | None] | None:
     """A verified numeric value as one (lo, hi, more, unit); None for a value that is incomplete or mixes currencies,
     measures or periods (it has no single number to test or rank)."""
     t = totals(v)
@@ -777,7 +781,7 @@ def _num(v):
     return lo, hi, more, unit
 
 
-def value_of(u, plan, readings):
+def value_of(u: dict[str, Any], plan: dict[str, Any], readings: dict[str, Any]) -> dict[str, Any] | None:
     m = plan["measure"]
     if not m:
         return None
@@ -787,7 +791,7 @@ def value_of(u, plan, readings):
     return (readings.get(u["rec"]["id"]) or {}).get("value")
 
 
-def test(v, cond):
+def test(v: dict[str, Any] | None, cond: dict[str, Any] | None) -> bool | None:
     """True / False / None (a range that straddles the threshold) for a unit's value under the plan's condition."""
     if not cond:
         return True
@@ -803,7 +807,7 @@ def test(v, cond):
     return True if ok[0] else False if ok[1] else None
 
 
-def _group_key(u, gb, v):
+def _group_key(u: dict[str, Any], gb: str, v: dict[str, Any] | None) -> str:
     r = u["rec"]
     if gb == "teacher_gender":
         return (u["teacher"] or {}).get("gender") or "?"
@@ -813,7 +817,7 @@ def _group_key(u, gb, v):
     return str((val[0] if val else "?") if isinstance(val, list) else val if val is not None else "?")
 
 
-def compute(units, plan, readings):
+def compute(units: list[dict[str, Any]], plan: dict[str, Any], readings: dict[str, Any]) -> dict[str, Any]:
     """The operation over the units that pass the condition: totals per currency, ranges kept as ranges."""
     rows, unclear = [], []
     for u in units:
@@ -884,10 +888,10 @@ T = {
 class _Audit:
     """The listing and its citations: each unit cites the passage that holds its value (or its first passage)."""
 
-    def __init__(self, idx, plan):
+    def __init__(self, idx: Index, plan: dict[str, Any]) -> None:
         self.idx, self.plan, self.sources, self.pos, self.extra = idx, plan, [], {}, set()
 
-    def cite(self, u, quote=None):
+    def cite(self, u: dict[str, Any], quote: str | None = None) -> str:
         secs = tuple(self.plan["measure"]["sections"]) if (self.plan.get("measure") or {}).get("field") == "read" else None
         ids = _passages(self.idx, u["rec"]["id"], secs) if secs else []
         ids = ids or _by_doc(self.idx).get(u["rec"]["id"], [])
@@ -898,17 +902,17 @@ class _Audit:
             self.sources.append(self.idx._hit(pick)); self.pos[pick] = len(self.sources)
         return f"[{self.pos[pick]}]"
 
-    def num(self, *xs):
+    def num(self, *xs: Any) -> tuple[Any, ...]:
         self.extra |= {str(x) for x in xs if x is not None}
         return xs
 
 
-def _fmt(lo, hi, more, unit, L, period=None):
+def _fmt(lo: int | float, hi: int | float, more: bool, unit: str | None, L: dict[str, Any], period: str | None = None) -> str:
     s = (str(lo) if lo == hi else L["range"].format(lo=lo, hi=hi)) + (L["more"] if more else "")
     return s + (f" {unit}" if unit else "") + (f' {L["per"][period]}' if period else "")
 
 
-def _unit_line(u, v, A, L):
+def _unit_line(u: dict[str, Any], v: dict[str, Any] | None, A: _Audit, L: dict[str, Any]) -> str:
     r, t = u["rec"], u["teacher"]
     label = (f'{t.get("name") or "?"}, ' if t else "") + r["label"]
     if not v:
@@ -933,7 +937,7 @@ def _unit_line(u, v, A, L):
     return f'- {label}: {v["text"]} — "{plain(v["quote"])}" {A.cite(u, v["quote"])}'
 
 
-def render(q, plan, units, today, readings, idx):
+def render(q: str, plan: dict[str, Any], units: list[dict[str, Any]], today: list[dict[str, Any]], readings: dict[str, Any], idx: Index) -> tuple[str, _Audit]:
     L = T[_language(q)]
     A = _Audit(idx, plan)
     unit = L["unit"][plan["unit"]]
@@ -1018,7 +1022,7 @@ Computed result:
 LANG = {"en": "English", "de": "German", "fr": "French"}
 
 
-def phrase(q, text, sources, extra):
+def phrase(q: str, text: str, sources: list[dict[str, Any]], extra: Iterable[str]) -> str | None:
     """Apertus' summary of the computed result, or None if it brings a number the result does not contain."""
     a, _meta = llm.chat_text(SUMMARY.format(lang=LANG[_language(q)], q=q, facts=text[:200_000]), max_tokens=220)
     # uncited sentences are checked against every source plus the computed values; the audit below carries the citations
@@ -1038,7 +1042,7 @@ _AGG_WORDS = re.compile(r"average|durchschnitt|moyenne|\bmean\b|district|bezirk|
 _ONE_RECORD = re.compile(r"\b(?:which|what|welche[rs]?|quelle?)\s+(?:consultation|vernehmlassung|law|gesetz|loi)\b(?!s|en\b)")
 
 
-def is_data_question(q, r):
+def is_data_question(q: str, r: dict[str, Any]) -> bool:
     """Whether to give the question to the engine, whose planner (Apertus) then reads it as a data question or as a
     lookup. Tried when it could be one: a question about a place with several schools ("the teacher's pay in Bern"),
     a pupil or school count, or data wording ("how many", "which", "more than", "average", "each") over consultations.
@@ -1054,7 +1058,7 @@ def is_data_question(q, r):
     return bool(_DATA_WORDS.search(_ascii(q)))  # no place: districts, confessions, consultations, the whole survey
 
 
-def answer(idx, q, r, use_llm=True):
+def answer(idx: Index, q: str, r: dict[str, Any], use_llm: bool = True) -> dict[str, Any] | None:
     """The whole engine; None when it does not apply or cannot answer, and qa continues with the passage answer."""
     if not hasattr(idx, "P"):
         return None

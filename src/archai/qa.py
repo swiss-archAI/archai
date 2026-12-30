@@ -3,8 +3,12 @@
 The router is rule-based and auditable: it maps the question to Stapfer questionnaire sections
 (e.g. salary -> IV.16), to a place from the gazetteer, or to the consultations dataset. Apertus only
 writes the final sentence; without Apertus the answer is extractive (top cited passages)."""
+from __future__ import annotations
+
 import json, re, sys, unicodedata
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
+from typing import Any
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import linear_kernel
@@ -27,15 +31,15 @@ INTENTS = {  # intent: (multilingual trigger regex, questionnaire sections; None
 }
 
 
-def _ascii(s):
+def _ascii(s: object) -> str:
     return unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode().lower()
 
 
-def _pages(a):
+def _pages(a: Any) -> str:
     return f"S. {a.page_start}" if a.page_start == a.page_end else f"S. {a.page_start}–{a.page_end}"
 
 
-def passages():
+def passages() -> list[dict[str, Any]]:
     import pandas as pd
     P, docs = [], {}
     for l in open(OUT / "stapfer_documents.jsonl", encoding="utf-8"):
@@ -79,7 +83,7 @@ def passages():
 ONBOARD = Path("data/onboard")
 
 
-def published():
+def published() -> list[dict[str, Any]]:
     """Reports of datasets onboarded with --publish (archai.onboard)."""
     out = []
     for rp in sorted(ONBOARD.glob("*/report.json")):
@@ -90,13 +94,13 @@ def published():
     return out
 
 
-def onboarded_records():
+def onboarded_records() -> Iterator[dict[str, Any]]:
     for d in published():
         for l in open(d["path"], encoding="utf-8"):
             yield json.loads(l)
 
 
-def route(q, gazetteer):
+def route(q: str, gazetteer: Sequence[str]) -> dict[str, Any]:
     qa = _ascii(q)
     intents = [k for k, (rx, _) in INTENTS.items() if re.search(rx, q, re.I) or re.search(rx, qa, re.I)]
     toks = re.findall(r"\w{4,}", qa)
@@ -135,7 +139,7 @@ Intents:
 Question: {q}"""
 
 
-def rewrite_query(q, gazetteer):
+def rewrite_query(q: str, gazetteer: Sequence[str]) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """Apertus maps a free question to the router's fields. Deterministic validation: unknown intents are dropped,
     the place must match the gazetteer (exact or fuzzy), keywords are capped; nothing unvalidated reaches the search."""
     import difflib
@@ -159,7 +163,7 @@ def rewrite_query(q, gazetteer):
 _CATALOGUE = {}
 
 
-def questionnaire():
+def questionnaire() -> dict[str, tuple[str, str]]:
     """The Stapfer questionnaire as answered in the data: question number -> (German, French) text."""
     if "q" not in _CATALOGUE:
         import pandas as pd
@@ -186,7 +190,7 @@ Stapfer questionnaire (number: German / French):
 Question: {q}"""
 
 
-def _valid_sections(raw, catalogue):
+def _valid_sections(raw: Any, catalogue: dict[str, tuple[str, str]]) -> list[str]:
     out = []
     for x in raw if isinstance(raw, list) else []:
         x = str(x).strip().rstrip(".")
@@ -195,7 +199,7 @@ def _valid_sections(raw, catalogue):
     return list(dict.fromkeys(out))[:4]
 
 
-def _valid_places(raw, gazetteer):
+def _valid_places(raw: Any, gazetteer: Sequence[str]) -> tuple[list[str], list[str]]:
     import difflib
     ok, unknown = [], []
     for x in raw if isinstance(raw, list) else []:
@@ -207,7 +211,7 @@ def _valid_places(raw, gazetteer):
     return list(dict.fromkeys(ok))[:5], unknown
 
 
-def _derive_intents(dataset, sections):
+def _derive_intents(dataset: str, sections: list[str]) -> list[str]:
     """The fixed intents follow from the chosen sections, so the pupil total and the confidence score keep working."""
     if dataset == "consultation":
         return ["consultation"]
@@ -220,7 +224,7 @@ def _derive_intents(dataset, sections):
     return out
 
 
-def dynamic_route(q, idx, rules):
+def dynamic_route(q: str, idx: Index, rules: dict[str, Any]) -> tuple[dict[str, Any], str] | None:
     """Apertus picks dataset, questionnaire sections, places and years from the real questionnaire; code validates every
     pick. One feedback round when a place is unknown or nothing matches: Apertus is told why and revises.
     Returns (route, expanded query) or None when Apertus gives nothing usable."""
@@ -288,12 +292,12 @@ def dynamic_route(q, idx, rules):
     return r, q + " " + " ".join(rounds[-1].get("keywords", []))
 
 
-def needs_rewrite(r):
+def needs_rewrite(r: dict[str, Any]) -> bool:
     return not r["intents"] or (r["intents"] != ["consultation"] and not r["places"])
 
 
 class Index:
-    def __init__(self):
+    def __init__(self) -> None:
         self.P = passages()
         texts = [p["text"] for p in self.P]
         self.vc = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), sublinear_tf=True, min_df=2)
@@ -304,7 +308,7 @@ class Index:
         self.year = np.array([p.get("year") or 0 for p in self.P])
         self.catalogue = questionnaire()
 
-    def mask(self, r):
+    def mask(self, r: dict[str, Any]) -> np.ndarray:
         if r.get("sections") is not None:  # dynamic route: sections chosen from the questionnaire itself
             return self._mask_dynamic(r)
         m = np.ones(len(self.P), bool)
@@ -329,10 +333,10 @@ class Index:
                 r["fallback"] = "no IV.16 answer for this place; using IV.13/IV.14"
         return m
 
-    def _at(self, places):
+    def _at(self, places: Sequence[str]) -> np.ndarray:
         return np.array([bool(p["places"] & set(places)) for p in self.P])
 
-    def _mask_dynamic(self, r):
+    def _mask_dynamic(self, r: dict[str, Any]) -> np.ndarray:
         """Sections and places chosen by the dynamic rewrite. If nothing matches, widen step by step and say so:
         first the same place with any section, never a different place."""
         ds = r.get("dataset")
@@ -365,7 +369,7 @@ class Index:
         r["fallback"] = "the sheets answer none of the related questions; searched the whole sheet"
         return m & at
 
-    def _related(self, secs, intents):
+    def _related(self, secs: Sequence[str], intents: Sequence[str]) -> tuple[str, ...]:
         """Parent questions of the chosen sub-questions, plus the sections of the intents they belong to (with the pay
         fallback to the school-fund questions, as in the intent route)."""
         out = {".".join(x.split(".")[:2]) for x in secs} | set(secs)
@@ -375,17 +379,17 @@ class Index:
             out |= {"IV.13", "IV.14"}
         return tuple(sorted(out))
 
-    def chosen_only(self, r):
+    def chosen_only(self, r: dict[str, Any]) -> np.ndarray:
         """Mask of exactly the chosen sections (no widening): decides whether the feedback round is needed."""
         at = self._at(r["places"]) if r["places"] else np.ones(len(self.P), bool)
         return (self.kind == "stapfer") & at & np.array([q.startswith(tuple(r["sections"])) for q in self.qno])
 
-    def present_sections(self, places):
+    def present_sections(self, places: Sequence[str]) -> list[str]:
         """Questionnaire sections the sheets of these places actually answer (for the rewrite's feedback round)."""
         at = self._at(places)
         return sorted({q for q, a in zip(self.qno, at, strict=False) if a and q and not q.startswith("zusatz")})
 
-    def search(self, q, k=6, rewrite="off"):
+    def search(self, q: str, k: int = 6, rewrite: str = "off") -> tuple[list[dict[str, Any]], dict[str, Any]]:
         """rewrite: "off" = rules only; "gaps" = Apertus fills what the rules missed (rules win);
         "apertus" = Apertus intents win, rules are the fallback. Places: exact gazetteer match from rules first."""
         r = route(q, self.gaz)
@@ -428,10 +432,10 @@ class Index:
         hits = [self._hit(int(i), round(float(s[i]), 3)) for i in s.argsort()[::-1][:k] if s[i] >= 0]
         return hits, r
 
-    def _hit(self, i, score=None):
+    def _hit(self, i: int, score: float | None = None) -> dict[str, Any]:
         return {k: v for k, v in self.P[i].items() if k != "places"} | {"score": score}
 
-    def pool(self, r):
+    def pool(self, r: dict[str, Any]) -> list[dict[str, Any]]:
         """Every passage the route selects, as hits: the pupil total reads the whole routed pool (all schools of the
         place asked about), while an answer otherwise cites the top k passages only."""
         return [self._hit(int(i)) for i in np.where(self.mask(r))[0]]
@@ -446,7 +450,7 @@ REFUSAL = re.compile(r"cannot (fulfil+|answer|help)|can't (answer|help)|not a me
 WORD = re.compile(r"[^\W\d_]{3,}")  # a run of 3+ letters in any script
 
 
-def has_words(q):
+def has_words(q: str) -> bool:
     """True when the question has a word to search for; wordless input ("??", digits, emoji) is answered invalid_input
     by `_answer` before any retrieval or Apertus call, so `/api/ask` must not charge a quota for it either."""
     return bool(WORD.search(q))
@@ -469,7 +473,7 @@ INVALID_MSG = {
     "en": "Please ask a question about the 1799 schools or the federal consultations 1960–1991."}
 
 
-def _qlang(q):
+def _qlang(q: str) -> str:
     from .stapfer_clean import guess_lang
     l = guess_lang(q)
     if l in ("de", "fr", "it"):
@@ -494,7 +498,7 @@ SENT = re.compile(r"\n+|(?<=[.!?;])\s+(?=[A-ZÄÖÜÉÈÀ\[(])")
 SRC_CHARS = 600  # what the model sees of each source; numbers are checked against exactly this
 
 
-def _nums(t):
+def _nums(t: str | None) -> set[str]:
     t = re.sub(r"(?<=\d)['’](?=\d{3})", "", t or "")  # 1'000 -> 1000
     return {n.replace(",", ".") for n in NUM.findall(t)}
 
@@ -502,7 +506,7 @@ def _nums(t):
 from .tools import word_numbers  # FR/DE number words, shared with extract_quantities
 
 
-def check_numbers(a, hits, q, extra=()):
+def check_numbers(a: str, hits: Sequence[dict[str, Any]], q: str, extra: Iterable[str] = ()) -> list[dict[str, Any]]:
     """Deterministic grounding of numbers: every number written in digits in a sentence must occur in the sources that
     sentence cites (text as shown to the model + its citation, digits or FR/DE number words), or in the question.
     Uncited sentences are checked against all sources. Numbers the answer itself writes as words are not checked.
@@ -526,7 +530,7 @@ CONF_FEATURES = CONF_FEATURES_SIGNALS + CONF_FEATURES_LOGPROBS
 _CONF = {}
 
 
-def confidence_features(out):
+def confidence_features(out: dict[str, Any]) -> dict[str, float]:
     h, r = out["sources"], out["route"]
     sc = [x.get("score", 0.0) for x in h] + [0, 0]
     cited = out.get("cited") or []
@@ -538,7 +542,7 @@ def confidence_features(out):
             "log_pool": float(np.log1p(r.get("filtered_pool", 0)) / 12), **_tok_features(out)}
 
 
-def _tok_features(out):
+def _tok_features(out: dict[str, Any]) -> dict[str, float]:
     """Final-layer token probabilities of Apertus' answer; neutral values (1.0) when there is no generated answer."""
     t = (out.get("llm_meta") or {}).get("token_confidence") or {}
     used = out["answer_source"] == "apertus" and t
@@ -547,7 +551,7 @@ def _tok_features(out):
             "tok_min_citation_prob": g("min_citation_prob")}
 
 
-def confidence(out, path=OUT / "confidence_model.json"):
+def confidence(out: dict[str, Any], path: Path = OUT / "confidence_model.json") -> dict[str, Any] | None:
     """Calibrated estimate that the cited sources answer the question (logistic model fitted by archai.qa_eval --confidence)."""
     if "m" not in _CONF:
         _CONF["m"] = json.loads(path.read_text()) if path.exists() else None
@@ -580,7 +584,7 @@ _PUPIL_WORD = re.compile(r"sch(?:ue|u)ler|schulkind|\bkind(?:er)?\b|\bknab|\bbub
                          r"\bgarcons?\b|\bfilles?\b|\benfants?\b")
 
 
-def asked_sex(q):
+def asked_sex(q: str) -> str | None:
     """'female', 'male' or None for pupils in general: "Schuelerinnen" must beat the "schueler" inside it, and a
     question that asks both sexes ("Knaben und Maedchen") or only the umbrella word stays None, never one sex."""
     t = _ascii(q)
@@ -590,7 +594,7 @@ def asked_sex(q):
     return None if _MALE_SEX.search(rest) or _GENERIC_SEX.search(rest) else "female"
 
 
-def is_pupil_count_question(q):
+def is_pupil_count_question(q: str) -> bool:
     """True for a question that asks for a number of pupils ("wie viele Schuelerinnen ... total", "combien
     d'ecoliers") and not for one that merely mentions children ("wie viele Stunden waren die Kinder in der Schule"):
     the count word has to stand within three words of a pupil noun."""
@@ -602,7 +606,7 @@ def is_pupil_count_question(q):
     return False
 
 
-def _answer_body(h):
+def _answer_body(h: dict[str, Any]) -> str:
     """The teacher's own answer, without the "Bern, Mattenquartier (Lehrer: ...) 1799. Frage III.12 (...):" prefix
     that passages() prepends. The questionnaire header "(Knaben/Mädchen)" is not an answer."""
     t = h.get("text") or ""
@@ -610,7 +614,7 @@ def _answer_body(h):
     return parts[1] if len(parts) == 2 else t
 
 
-def _school_label(h):
+def _school_label(h: dict[str, Any]) -> str:
     """The sheet an answer belongs to, as passages() labels it: "Bern, Postgasse (Lehrer: Maria Magdalena Wyss)"."""
     return (h.get("text") or "").split(" 1799.")[0].strip() or h.get("cite") or ""
 
@@ -622,7 +626,7 @@ _APPROX = re.compile(r"(?:circa|ca\b|etwa|ungef(?:ae|ä)hr|ungefehr|ohngef(?:ae|
 _OPEN_END = re.compile(_GAP + r"{0,3}(?:und\s+mehr(?:ere)?|oder\s+mehr|et\s+plus|and\s+more|ou\s+plus)", re.I)
 
 
-def _observation(body, start, end, item):
+def _observation(body: str, start: int, end: int, item: dict[str, Any]) -> dict[str, Any]:
     """Classify one count extract_quantities returned, from the text around the digits: a plain value, an
     approximation ("circa 65"), a range ("70 bis 80"), a lower bound ("100 und mehr") or a range with a further
     figure ("25 bis 35 und 40"). Every digit comes from the source; nothing here invents or averages one."""
@@ -645,7 +649,7 @@ def _observation(body, start, end, item):
     return o
 
 
-def _observed(body, items, hit):
+def _observed(body: str, items: list[dict[str, Any]], hit: int) -> list[dict[str, Any]]:
     """Each extracted count with the digits it belongs to (extract_quantities returns no offsets), classified by
     _observation. A digit is claimed once, so a repeated phrase is read where it actually occurs."""
     claims, out = set(), []
@@ -665,7 +669,7 @@ def _observed(body, items, hit):
     return out
 
 
-def _sheet_verdict(obs):
+def _sheet_verdict(obs: list[dict[str, Any]]) -> dict[str, Any] | None:
     """What one sheet states for one sex: a single value, or figures that cannot be reduced to one (a range, two
     seasons, a subgroup, "und mehr"), or None when the sheet states no figure for that sex at all. A sheet repeats
     its answer across the questionnaire's sub-questions, so identical readings are merged, citations kept."""
@@ -690,7 +694,7 @@ def _sheet_verdict(obs):
                       else "range" if kinds <= {"range"} else "unclear"}
 
 
-def aggregate_pupils(sources, question):
+def aggregate_pupils(sources: list[dict[str, Any]], question: str) -> dict[str, Any] | None:
     """Group the counts tools.extract_quantities finds over the retrieved sources by sex and by sheet, and total the
     unambiguous ones. Sources that state a range or competing figures are reported as they stand, never folded into
     the total. Returns None when no source states a figure for a sex the question asks about."""
@@ -761,14 +765,14 @@ _PUPIL_TEXT = {
 }
 
 
-def _language(q):
+def _language(q: str) -> str:
     t = _ascii(q)
     if re.search(r"combien|\bquel|\becol|\beleve|\bfille|\bgarcon|\bdu\b|d'|de la", t):
         return "fr"
     return "en" if re.search(r"how many|pupils?|\bchildren\b|\bthe\b|number of|school", t) else "de"
 
 
-def _obs_text(o, L):
+def _obs_text(o: dict[str, Any], L: dict[str, Any]) -> str:
     if o["kind"] in ("value", "approx"):
         return (L["approx"] if o["kind"] == "approx" else "") + str(o["count"])
     if o["kind"] == "open":
@@ -779,11 +783,11 @@ def _obs_text(o, L):
     return text + (L["more"] if o["open"] else "")
 
 
-def _cites(hits):
+def _cites(hits: Iterable[int]) -> str:
     return "".join(f"[{i + 1}]" for i in hits)
 
 
-def render_pupil_totals(agg, question):
+def render_pupil_totals(agg: dict[str, Any], question: str) -> str:
     """The aggregate as text in the language of the question, with every contributing school, its own value and its
     citation, the schools that could not be summed and why, and the total labelled as computed from the sources."""
     L = _PUPIL_TEXT[_language(question)]
@@ -817,7 +821,7 @@ def render_pupil_totals(agg, question):
     return "\n".join(lines)
 
 
-def answer(idx, q, k=6, use_llm=True, rewrite="off"):
+def answer(idx: Index, q: str, k: int = 6, use_llm: bool = True, rewrite: str = "off") -> dict[str, Any]:
     out = _answer(idx, q, k, use_llm, rewrite)
     c = confidence(out)
     if c:
@@ -825,7 +829,7 @@ def answer(idx, q, k=6, use_llm=True, rewrite="off"):
     return out
 
 
-def _answer(idx, q, k=6, use_llm=True, rewrite="off"):
+def _answer(idx: Index, q: str, k: int = 6, use_llm: bool = True, rewrite: str = "off") -> dict[str, Any]:
     lang = _qlang(q)
     if not has_words(q):  # no word at all (emoji, punctuation, digits): nothing to search for, no model call
         return {"question": q, "route": {"intents": [], "places": []}, "sources": [], "answer": INVALID_MSG[lang],
@@ -884,7 +888,7 @@ def _answer(idx, q, k=6, use_llm=True, rewrite="off"):
     return out
 
 
-def _decline(out, lang, model_text, reason):
+def _decline(out: dict[str, Any], lang: str, model_text: str | None, reason: str) -> dict[str, Any]:
     direct = bool(out["route"].get("places")) and bool(out["sources"])
     out.update(answer=(NO_DIRECT_MSG if direct else NOT_FOUND_MSG)[lang], cited=[], citation_ok=True,
                answer_source="no_direct_answer" if direct else "not_found", llm_rejected=model_text, llm_rejected_reason=reason)

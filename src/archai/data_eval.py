@@ -5,12 +5,16 @@ read from the answers (pupils, girls, boys, pay) were checked sheet by sheet by 
 Brunngasse's "Knaben 36-40. Mädchen 60-70" follows "Diese Schul wurde sonst von 100 bis 130 Kindern besucht, darunter
 waren": a present or a past figure, so both readings are accepted. Each question runs REPEATS times, because Apertus'
 reading varies between runs. Writes data/out/data_eval.json and data_eval_cases.jsonl."""
+from __future__ import annotations
+
 import json
 import re
 import statistics
 import sys
 import time
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 from . import llm, qa
 
@@ -18,15 +22,15 @@ OUT = qa.OUT
 REPEATS = 3
 
 
-def _docs():
+def _docs() -> list[dict[str, Any]]:
     return [json.loads(line) for line in open(OUT / "stapfer_documents.jsonl", encoding="utf-8")]
 
 
-def _consultations():
+def _consultations() -> list[dict[str, Any]]:
     return [json.loads(line) for line in open(OUT / "consultations.jsonl", encoding="utf-8")]
 
 
-def gold():
+def gold() -> dict[str, Any]:
     d, co = _docs(), _consultations()
     hinwil = [int(t["age"]) for x in d if any(p.get("district_today") == "Hinwil" for p in x["places"])
               for t in x.get("teachers") or [] if str(t.get("age") or "").isdigit()]
@@ -41,7 +45,7 @@ def gold():
             "cons_1984": sum(str(c.get("year")) == "1984" for c in co), "by_dep_1984": by_dep}
 
 
-def _result(text):
+def _result(text: str) -> tuple[list[int] | None, bool]:
     """The numbers of the code-written result line ("Result: 782 to 836 and more (from 9 schools with a value)")."""
     m = re.search(r"^(?:Result|Ergebnis|Résultat)[^:\n]*:\s*(.+)$", text, re.M)
     if not m:
@@ -51,15 +55,15 @@ def _result(text):
     return [int(n) for n in re.findall(r"\d+", head)], bool(re.search(r"and more|und mehr|et plus", head))
 
 
-def _listed(text):
+def _listed(text: str) -> list[str]:
     """The records listed as the result (the lines before 'without a usable value' / the result line)."""
     m = re.search(r"^(?:Plan|Vorgehen|Démarche): .*\n\n", text, re.M)
     body = re.split(r"\n(?:Without|Ohne|Sans|Cannot|Aus dem|Impossible) |\n\n", text[m.end():] if m else "")[0]
     return [ln for ln in body.splitlines() if ln.startswith("- ")]
 
 
-def _range(accept):
-    def check(o):
+def _range(accept: list[tuple[int, int, bool]]) -> Callable[[dict[str, Any]], tuple[bool, str]]:
+    def check(o: dict[str, Any]) -> tuple[bool, str]:
         nums, more = _result(o["answer"])
         ok = o["answer_source"] == "aggregate" and nums is not None and any(
             nums[:2] == [lo, hi] and more == m for lo, hi, m in accept)
@@ -67,31 +71,31 @@ def _range(accept):
     return check
 
 
-def _count(n):
-    def check(o):
+def _count(n: int) -> Callable[[dict[str, Any]], tuple[bool, str]]:
+    def check(o: dict[str, Any]) -> tuple[bool, str]:
         nums, _ = _result(o["answer"])
         return o["answer_source"] == "aggregate" and bool(nums) and nums[0] == n, f"result {nums}"
     return check
 
 
-def _value(x, tol=0.05):
-    def check(o):
+def _value(x: float, tol: float = 0.05) -> Callable[[dict[str, Any]], tuple[bool, str]]:
+    def check(o: dict[str, Any]) -> tuple[bool, str]:
         nums, _ = _result(o["answer"])
         got = float(re.search(r"[\d.]+", o["answer"].split("Result:")[-1]).group(0)) if "Result:" in o["answer"] else None
         return o["answer_source"] == "aggregate" and got is not None and abs(got - x) <= tol, f"result {got}"
     return check
 
 
-def _groups(want):
-    def check(o):
+def _groups(want: dict[str, int]) -> Callable[[dict[str, Any]], tuple[bool, str]]:
+    def check(o: dict[str, Any]) -> tuple[bool, str]:
         got = dict(re.findall(r"^- ([^:\n]+): (\d+) ", o["answer"], re.M))
         bad = {k: (v, got.get(k)) for k, v in want.items() if str(v) != got.get(k)}
         return o["answer_source"] == "aggregate" and not bad, f"wrong groups {bad}" if bad else "all groups right"
     return check
 
 
-def _lists(must, never=()):
-    def check(o):
+def _lists(must: list[str], never: Iterable[str] = ()) -> Callable[[dict[str, Any]], tuple[bool, str]]:
+    def check(o: dict[str, Any]) -> tuple[bool, str]:
         rows = "\n".join(_listed(o["answer"]))
         miss = [m for m in must if m not in rows]
         extra = [n for n in never if n in rows]
@@ -99,7 +103,7 @@ def _lists(must, never=()):
     return check
 
 
-def _pay(o):
+def _pay(o: dict[str, Any]) -> tuple[bool, str]:
     """Each school's own pay as stated; an assistant's pay (Gehülfen) never added to the teacher's."""
     rows = {ln.split(":")[0]: ln for ln in _listed(o["answer"])}
     want = {"Mittleres Stadtquartier": "200 kr", "Stalden": "150 kr", "Bollwerk": "200 kr", "Mattenquartier (Knabenschule)": "375"}
@@ -108,14 +112,14 @@ def _pay(o):
     return o["answer_source"] == "aggregate" and not miss and not added, f"missing {miss} assistants added {added}"
 
 
-def _lookup(o):
+def _lookup(o: dict[str, Any]) -> tuple[bool, str]:
     return o["answer_source"] != "aggregate", f"answer_source {o['answer_source']}"
 
 
 BOTH = lambda now, past: [now, past]  # noqa: E731  Brunngasse counted as a present figure / as a past one
 
 
-def cases():
+def cases() -> list[tuple[str, str, Callable[[dict[str, Any]], tuple[bool, str]]]]:
     g = gold()
     return [
         ("schools", "how many schools are there in the city of bern in 1799 ?", _count(9)),
@@ -137,7 +141,7 @@ def cases():
     ]
 
 
-def rescore():
+def rescore() -> list[dict[str, Any]]:
     """The checks again over the saved answers (data_eval_cases.jsonl), without calling Apertus."""
     checks = {q: (cat, check) for cat, q, check in cases()}
     rows = [json.loads(line) for line in open(OUT / "data_eval_cases.jsonl", encoding="utf-8")]
@@ -147,13 +151,13 @@ def rescore():
     return rows
 
 
-def main(workers=4, repeats=REPEATS):
+def main(workers: int = 4, repeats: int = REPEATS) -> None:
     if not llm.available():
         sys.exit("data_eval needs Apertus (APERTUS_BASE_URL, APERTUS_API_KEY)")
     idx = qa.Index()
     jobs = [(c, n) for c in cases() for n in range(repeats)]
 
-    def one(job):
+    def one(job: tuple[tuple[str, str, Callable[[dict[str, Any]], tuple[bool, str]]], int]) -> dict[str, Any]:
         (cat, q, check), n = job
         t0 = time.time()
         o = qa.answer(idx, q, 6, True, "dynamic")
@@ -167,7 +171,7 @@ def main(workers=4, repeats=REPEATS):
     report(rows, repeats)
 
 
-def report(rows, repeats=REPEATS):
+def report(rows: list[dict[str, Any]], repeats: int = REPEATS) -> None:
     per_q = {}
     for r in rows:
         per_q.setdefault(r["q"], {"category": r["category"], "passed": 0, "runs": 0, "details": []})
