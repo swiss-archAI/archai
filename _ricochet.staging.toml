@@ -2,6 +2,7 @@
 # staging deploy (.github/workflows/deploy-ricochet.yaml); the committed _ricochet.toml keeps the
 # production item. Schema: the ricochet CLI `_ricochet.toml` reference (docs.ricochet.rs).
 [content]
+id = "01MAHZVZA7HQAG7PCKF1HFWBEQ"
 name = "ArchAI demo (staging)"
 slug = "archai-demo-staging"
 entrypoint = "app.py"

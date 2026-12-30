@@ -82,29 +82,27 @@ ricochet app env-vars set -p _ricochet.toml APERTUS_MODEL=apertus-v1-5-8b
 ```
 Without `APERTUS_API_KEY`, the app still serves, extractively and cited (`/api/health` then reports `"apertus_configured": false`).
 The production item uses `access_type = "external"`; its public `/api/ask` is protected by the in-process per-IP, per-visitor and daily LLM-call limits above.
-Set or tune the limits with Ricochet env vars, for example `ricochet app env-vars set -p _ricochet.toml ASK_RATE_LIMIT_PER_MIN=15`, `LLM_DAILY_CALL_LIMIT=50000` and, behind one trusted proxy, `TRUSTED_PROXY_HOPS=1`.
-The per-visitor quota (`ASK_DAILY_LIMIT_PER_VISITOR`, default `500` questions/day) uses the same client-IP key as the rate limit, so behind a proxy it needs `TRUSTED_PROXY_HOPS` too; with `TRUSTED_PROXY_HOPS=0` all visitors share one key, which turns the quota into one shared daily bucket for the whole site. Set the hop count first and tune the value (e.g. `ricochet app env-vars set -p _ricochet.toml ASK_DAILY_LIMIT_PER_VISITOR=20`) once it is verified on the item.
-The default `TRUSTED_PROXY_HOPS=0` ignores `X-Forwarded-For` so callers cannot spoof the rate-limit key; the socket peer is always used when the header is not trusted.
-Behind Azure App Service or one trusted appending proxy, set `TRUSTED_PROXY_HOPS=1`: the proxy must append the real client address to `X-Forwarded-For` (the rightmost hop is used), never set this on a directly reachable container, and use the trusted-proxy count for chained proxies.
+On Ricochet the app is reached through Ricochet's own reverse proxy, so the app's socket peer is the proxy address, not the visitor: loopback on a host install, the proxy pod or bridge address on Ricochet Cloud.
+With the default `TRUSTED_PROXY_HOPS=0`, the rate limiter and the per-visitor quota key on that proxy address, so all visitors share one bucket.
+The `ricochet-server` 0.28.0 binary forwards an incoming `X-Forwarded-For` header verbatim and does not add or replace it, so the visitor address has to come from Ricochet Cloud's front proxy; its header behaviour is not documented and must be confirmed on staging.
+Confirm the hop count on staging before relying on the per-IP limit or per-visitor quota for public production: set `ASK_RATE_LIMIT_PER_MIN=2` and `TRUSTED_PROXY_HOPS=1`, check that two different client networks get separate buckets, and check that a request with a forged `X-Forwarded-For` is still limited; no staging run of this test is recorded yet.
+If the front proxy overwrites the header and puts the visitor as the rightmost hop, set `TRUSTED_PROXY_HOPS=1` on the production item; if the rightmost hop is a shared proxy address, try `TRUSTED_PROXY_HOPS=2`, and if Ricochet sends no `X-Forwarded-For` at all, per-IP limiting is impossible behind it and must be decided before going public.
+If the front proxy does not overwrite a visitor-supplied `X-Forwarded-For`, the per-IP limit and per-visitor quota are spoofable and must not be relied on for the public demo.
+Set or tune the limits with Ricochet env vars once the item has a `content.id`, for example `ricochet app env-vars set -p _ricochet.toml ASK_RATE_LIMIT_PER_MIN=15`, `ASK_DAILY_LIMIT_PER_VISITOR=500`, `LLM_DAILY_CALL_LIMIT=50000` and `TRUSTED_PROXY_HOPS=1` (the values shown are the code defaults; `env-vars set` leaves the `APERTUS_*` vars untouched).
+The per-visitor quota (`ASK_DAILY_LIMIT_PER_VISITOR`, default `500` questions/day) uses the same client-IP key as the rate limit, so behind a proxy it needs the same `TRUSTED_PROXY_HOPS` value; with `TRUSTED_PROXY_HOPS=0` all visitors share one key and the quota becomes one shared daily bucket for the whole site.
+Env vars are read when the app process starts; after changing one, confirm the effect on the item and stop the running instances (`ricochet app stop <ID>`) if Ricochet does not respawn them with the new environment.
+Never set `TRUSTED_PROXY_HOPS` above 0 on a directly reachable container; use the trusted-proxy count for chained proxies.
 The limits are per instance: with `[serve] max_instances = 3` each replica keeps its own counters, so lower the configured limits or run one instance for a strict global cap.
 Keep `APERTUS_API_KEY` in the deployment's environment variables only and never in the repository or an image.
 
-**First deploy (staging and production):** the first deploy of an item without a `content.id` creates it and writes the ID into the local `_ricochet.toml`.
-The workflow checkout is ephemeral, so commit the generated ID back.
-The workflow resolves an existing item by slug before deploy, and publishes a newly created `content.id` in the job summary and as a `ricochet-<target>-toml` artifact.
-For production, run `ricochet deploy .` from a local clone and commit `content.id` into `_ricochet.toml`, or copy it from the workflow artifact.
-For staging, a local bootstrap can back up production, copy the deployed staging config back, then restore production:
-```bash
-cp _ricochet.toml /tmp/archai-ricochet-prod.toml
-cp _ricochet.staging.toml _ricochet.toml
-ricochet deploy .
-cp _ricochet.toml _ricochet.staging.toml
-cp /tmp/archai-ricochet-prod.toml _ricochet.toml
-```
-The deployed `content.id` is now in `_ricochet.staging.toml`.
-Copy the staging `content.id` from the artifact or job summary and commit it.
-Confirm `git diff` changes only `_ricochet.staging.toml`.
-Every later deploy updates the same item instead of creating a duplicate.
+**First deploy and `content.id` backfill:** the first deploy of an item without a `content.id` creates it and writes the ID into the local `_ricochet.toml` in the deploy directory.
+The staging item's `content.id` (`01MAHZVZA7HQAG7PCKF1HFWBEQ`) is committed in `_ricochet.staging.toml`; `_ricochet.toml` keeps the production item without a committed `content.id` until the first production deploy creates it.
+The workflow checkout is ephemeral, so a newly created ID must be committed back by hand before the next dispatch.
+The workflow resolves an existing item by slug before deploy, and publishes the `content.id` it finds or creates in the job summary and as the `ricochet-<target>-toml` artifact.
+For production's first deploy, dispatch `deploy-ricochet` with `target=prod`: resolve finds no matching item, deploy creates the production item and writes its ID into the checkout's `_ricochet.toml`, the save step reads that ID, and the settings update runs against the same file with the ID.
+Download the `ricochet-prod-toml` artifact from the run (or copy the ID from the job summary), add its `id = "..."` line under `[content]` in the committed `_ricochet.toml`, confirm `git diff` changes only that line, and commit it; never copy the staging ID into `_ricochet.toml`.
+Alternatively, run `ricochet deploy .` from a local clone of the production config and commit the `content.id` the CLI writes into `_ricochet.toml`.
+Every later deploy of the target updates the same item instead of creating a duplicate.
 
 After a deploy, check `https://SERVER/app/archai-demo-staging/api/health` for staging or `https://SERVER/app/archai-demo/api/health` for production until it reports `"ready": true`.
 The search index builds for about 20 s at startup; one instance stays warm, `[serve] min_instances = 1`.
