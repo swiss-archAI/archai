@@ -13,8 +13,10 @@ Values come from the data (place names, signatures, record text); instructions a
 Writes data/out/tool_bench.json and tool_bench_cases.jsonl."""
 import json, random, sys, time, unicodedata
 from collections import Counter
+from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 from . import llm
 from .agent import tool_specs
 
@@ -22,11 +24,11 @@ OUT = Path("data/out")
 SYSTEM = "You are an assistant for Swiss archival records. Use the tools when they help; call several at once when the request needs several. If no tool fits, answer without calling one."
 
 
-def _n(v):
+def _n(v: Any) -> str:
     return unicodedata.normalize("NFKC", str(v)).strip().casefold()
 
 
-def build_cases(seed=5):
+def build_cases(seed: int = 5) -> list[dict[str, Any]]:
     rnd = random.Random(seed)
     docs = [json.loads(l) for l in open(OUT / "stapfer_documents.jsonl", encoding="utf-8")]
     cons = [json.loads(l) for l in open(OUT / "consultations.jsonl", encoding="utf-8")]
@@ -35,7 +37,7 @@ def build_cases(seed=5):
     fed = sorted({a["signature"] for c in cons for a in c["archive_refs"] if a.get("signature")})
     texts = [d["text_clean"][:500] for d in rnd.sample(docs, 30)]
     C = []
-    def add(cat, lang, q, gold, record=None):
+    def add(cat: str, lang: str, q: str, gold: list[list[Any]], record: str | None = None) -> None:
         C.append({"id": f"{cat}-{len(C)}", "category": cat, "lang": lang, "q": q, "record": record, "gold": gold})
     T = {  # (lang, template)
         "lookup_place": [("de", "Wo liegt der Ort {v}? Gib mir die Koordinaten."), ("fr", "Où se trouve le lieu {v} ? Donne ses coordonnées."), ("en", "Find the modern municipality and coordinates of {v}.")],
@@ -79,7 +81,7 @@ def build_cases(seed=5):
     return C
 
 
-def _calls_native(msg):
+def _calls_native(msg: dict[str, Any] | None) -> list[list[Any]]:
     out = []
     for c in (msg or {}).get("tool_calls") or []:
         try:
@@ -90,7 +92,7 @@ def _calls_native(msg):
     return out
 
 
-def ask(case, model, fmt, specs):
+def ask(case: dict[str, Any], model: str, fmt: str, specs: list[dict[str, Any]]) -> tuple[list[list[Any]], list[str] | None, float]:
     llm.MODEL = model
     user = case["q"] + (f"\n\nRecord:\n{case['record']}" if case["record"] else "")
     t0 = time.time()
@@ -106,12 +108,12 @@ def ask(case, model, fmt, specs):
     return calls, err, round(time.time() - t0, 2)
 
 
-def _key(name, args, required):
+def _key(name: str, args: dict[str, Any] | None, required: Iterable[str]) -> tuple[str, str]:
     keep = {k: (sorted(_n(x) for x in v) if isinstance(v, list) else _n(v)) for k, v in (args or {}).items() if k in required}
     return name, json.dumps(keep, sort_keys=True, ensure_ascii=False)
 
 
-def score(case, calls, specs):
+def score(case: dict[str, Any], calls: list[list[Any]], specs: list[dict[str, Any]]) -> dict[str, Any]:
     req = {s["function"]["name"]: s["function"]["parameters"]["required"] for s in specs}
     gold = Counter(_key(n, a, req.get(n, [])) for n, a in case["gold"])
     got = Counter(_key(n, a, req.get(n, [])) for n, a in calls if n != "finish")
@@ -123,7 +125,7 @@ def score(case, calls, specs):
             "right_tools": Counter(n for n, _ in case["gold"]) == Counter(n for n, _ in calls if n != "finish"), "n_calls": len(calls)}
 
 
-def run(models=("apertus-v1-5-70b", "apertus-v1-5-8b"), formats=("native", "json"), workers=4):
+def run(models: Sequence[str] = ("apertus-v1-5-70b", "apertus-v1-5-8b"), formats: Sequence[str] = ("native", "json"), workers: int = 4) -> dict[str, Any]:
     specs = tool_specs()
     cases = build_cases()
     rows = []

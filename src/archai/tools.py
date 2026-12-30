@@ -2,6 +2,7 @@
 import glob, json, re, unicodedata
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 import pandas as pd
 from .stapfer_clean import clean as _clean, lv03_to_wgs84
 
@@ -16,7 +17,7 @@ MONTHS = {  # 1799 German/French/Latinised month names -> month number
 DATE = re.compile(r"\b(\d{1,2})\s*\.?\s*(?:ten|te|en|er|e)?\.?\s*([A-Za-zÀ-ÿ]+)\b[\s,]*((?:17|18)?\d{2})?\b")
 
 
-def _ascii(s):
+def _ascii(s: str) -> str:
     return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
 
 
@@ -25,7 +26,7 @@ ABBR = re.compile(r"\b(?:(\d{1,2})\s*\.?\s*(?:er|e|ten|te)?\.?\s*)?(7|8|9|10|X)\
 MONTH_YEAR = re.compile(r"\b([A-Za-zÀ-ÿ]{3,})\.?[\s,]+((?:17|18)\d{2})\b")
 
 
-def normalize_dates(text: str, default_year: int = 1799):
+def normalize_dates(text: str, default_year: int = 1799) -> list[dict[str, Any]]:
     """Day-month(-year) expressions incl. 1799 month names (Hornung, Merz, ...) and the abbreviations 7bre/8ber/Xbre
     (Sept.-Dec.) -> ISO dates; month + year without a day ("Decembre 1798") -> "1798-12" with precision "month"."""
     out, used = [], []
@@ -57,7 +58,7 @@ def normalize_dates(text: str, default_year: int = 1799):
 
 
 @lru_cache(1)
-def _gazetteer():
+def _gazetteer() -> pd.DataFrame:
     if (S / "t_ort.parquet").exists():
         o = pd.read_parquet(S / "t_ort.parquet")
     else:  # interim tables not shipped: the same places, as exported with each sheet in data/out
@@ -71,7 +72,7 @@ def _gazetteer():
     return o
 
 
-def lookup_place(name: str, limit: int = 3):
+def lookup_place(name: str, limit: int = 3) -> list[dict[str, Any]]:
     """Match a historical place name against the Stapfer gazetteer (exact, then prefix/fuzzy on ASCII form)."""
     import difflib
     g = _gazetteer(); k = _ascii(name or "").strip()
@@ -92,7 +93,7 @@ SIG = re.compile(r"\b([A-Z]\d[\w.\-]*#\d{4}/\d+#[\w.\-]+\*?)")
 STAPFER_SIG = re.compile(r"BAR\s+B0\s+1000/1483,\s*Nr\.\s*(\d+),\s*fol\.\s*([\dv\-]+)")
 
 
-def parse_signature(sig: str):
+def parse_signature(sig: str) -> dict[str, Any]:
     """Split a Swiss Federal Archives signature into fonds / accession / dossier (or Stapfer folio)."""
     m = STAPFER_SIG.search(sig or "")
     if m:
@@ -104,12 +105,12 @@ def parse_signature(sig: str):
 
 
 @lru_cache(1)
-def _olr_sigs():
+def _olr_sigs() -> pd.DataFrame:
     return pd.concat(pd.read_parquet(f, columns=["VRZNG_ENHT_ID", "SGNTR_CD", "VRZNG_ENHT_TITEL", "BGN_DT", "END_DT"])
                      for f in sorted(glob.glob(str(I / "olr/tbs_vrzng_enht.*")))).set_index("SGNTR_CD")
 
 
-def lookup_archive_unit(signature: str):
+def lookup_archive_unit(signature: str) -> dict[str, Any]:
     """Exact lookup of a signature in the Archive Database (OLR)."""
     if not glob.glob(str(I / "olr/tbs_vrzng_enht.*")):  # the 3.6 GB dump is not shipped; linked units are in data/out
         return {"found": False, "signature": signature, "reason": "Archive Database not available locally (run the ingest stage)"}
@@ -138,7 +139,7 @@ _NW_SURFACE = {**_NW, "fünf": 5, "zwölf": 12, "fünfzehn": 15, "fünfzig": 50,
 _DE_COMPOUND = re.compile(r"(ein|zwei|drei|vier|funf|sechs|sieben|acht|neun)und(zwanzig|dreissig|vierzig|funfzig|sechzig|siebzig|achtzig|neunzig)")
 
 
-def word_numbers(t):  # noqa: D401
+def word_numbers(t: str) -> set[str]:  # noqa: D401
     """Values of FR/DE number words and runs of them ("quarante six" 46, "deux cent soixante" 260, "einundvierzig" 41)."""
     t = _ascii(t)
     out = {str(_NW[m.group(1)] + _NW[m.group(2)]) for m in _DE_COMPOUND.finditer(t)}
@@ -167,7 +168,7 @@ def word_numbers(t):  # noqa: D401
 
 
 
-def number_run_value(phrase):
+def number_run_value(phrase: str) -> int | None:
     """Value of one run of number words ("deux cent soixante" -> 260, "Dix huit" -> 18, "einundvierzig" -> 41)."""
     a = _ascii(phrase)
     m = _DE_COMPOUND.fullmatch(a.strip())
@@ -194,7 +195,7 @@ def number_run_value(phrase):
 
 
 @lru_cache(1)
-def _units():
+def _units() -> list[str]:
     src = S.parent.parent / "interim/stapfer/l_waehrung.parquet"
     if src.exists():
         w = pd.read_parquet(src).waehrungstyp_name.dropna().tolist()
@@ -223,12 +224,12 @@ PUPIL_STOP = re.compile(r"\b(?:und|vnd|et|oder|sowie|plus|mit|ohne|bis|zwischen|
 SECTION = re.compile(r"\[(III\.12[^\]]*)\]\s*(.*?)(?=\n\n\[|\Z)", re.S)
 
 
-def _num(s):
+def _num(s: str) -> int | None:
     s = s.strip()
     return int(s) if s.isdigit() else number_run_value(s)
 
 
-def extract_quantities(text: str):
+def extract_quantities(text: str) -> dict[str, list[dict[str, Any]]]:
     """Pupil counts and money amounts with 1799 currency units, in German and French: digits and number words
     ("Cinquante", "Dix huit Enfant", "deux cent Livres"). A number in an answer to the pupils question (III.12) counts
     as a pupil number even without a keyword ("[III.12.a] 34"); its sex is then "unspecified"."""
@@ -236,7 +237,7 @@ def extract_quantities(text: str):
     t = re.sub(r"\[[IVX]+\.[^\]]*\]", lambda m: m.group(0)[0] + " " * (len(m.group(0)) - 2) + "]", raw)  # keep offsets
     family = [(m.start(), m.end()) for m in re.finditer(r"\[III\.11[^\]]*\].*?(?=\n\n\[|\Z)", raw, re.S)]
     taken += family  # spans already "used": no pupil count is read from the teacher's family answer
-    def add(sex, m, g):
+    def add(sex: str, m: re.Match[str], g: int) -> None:
         v = _num(m.group(g)) if m.group(g) else None
         if v is not None and 0 < v < 1000 and not any(a < m.end() and m.start() < b for a, b in taken):
             out["pupils"].append({"sex": sex, "count": v, "surface": m.group(0).strip()}); taken.append(m.span())
@@ -317,7 +318,7 @@ def extract_quantities(text: str):
     return out
 
 
-def verify_in_source(entities: list, text: str):
+def verify_in_source(entities: list, text: str) -> list[dict[str, Any]]:
     """Deterministic grounding check: is every token (>2 chars) of each entity present in the source text?"""
     tt = set(re.sub(r"[^a-z ]", " ", _ascii(text or "")).split())
     res = []
@@ -327,7 +328,7 @@ def verify_in_source(entities: list, text: str):
     return res
 
 
-def clean_markup(text: str):
+def clean_markup(text: str) -> dict[str, Any]:
     t, ann, q = _clean(text)
     return {"text": t, "annotations": ann[:30], "uncertain_readings": q["uncertain"], "dash_marks": q["dashes"], "markup_errors": q["errors"]}
 
@@ -343,6 +344,6 @@ TOOLS = {
 }
 
 
-def call(name, args):
+def call(name: str, args: dict[str, Any]) -> Any:
     fn = TOOLS[name][0]
     return fn(**args)
